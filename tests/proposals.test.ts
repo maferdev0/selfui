@@ -53,6 +53,16 @@ async function proposalsTurn(inputs: unknown[], text = 'Mostrame propuestas'): P
   return collect(deps.engine.send({ text, attachmentIds: [] }))
 }
 
+/**
+ * Propuesta por título. Las llamadas a `create_proposal` de un mismo paso corren en paralelo y la
+ * galería queda en el orden en que terminan, no en el que el modelo las pidió.
+ */
+function byTitle(title: string) {
+  const p = deps.engine.proposals.list().find((x) => x.title === title)
+  if (!p) throw new Error(`no hay propuesta ${title}`)
+  return p
+}
+
 function toProposals() {
   deps.engine.conversation.setStage('proposals')
 }
@@ -166,7 +176,7 @@ describe('API de propuestas', () => {
       rounds: { round: number; proposals: { id: string; round: number; title: string; rationale: string; axes: unknown; errors: string[]; used: boolean; createdAt: number }[] }[]
     }
     expect(body.round).toBe(2)
-    expect(body.rounds.map((r) => [r.round, r.proposals.map((p) => p.title)])).toEqual([
+    expect(body.rounds.map((r) => [r.round, r.proposals.map((p) => p.title).sort()])).toEqual([
       [1, ['A', 'B']],
       [2, ['C']],
     ])
@@ -222,7 +232,7 @@ describe('API de propuestas', () => {
   it('use crea el nodo, pasa a build, deja el manual nulo y transmite el turno de save_style_guide', async () => {
     toProposals()
     await proposalsTurn([proposal('Editorial'), proposal('Brutalista')])
-    const [, p] = deps.engine.proposals.list()
+    const p = byTitle('Brutalista')
     const calls = fake.calls.length
     fake.script([{ text: 'Primero el manual.' }])
     const res = await call('POST', `/api/proposals/${p!.id}/use`)
@@ -260,7 +270,7 @@ describe('API de propuestas', () => {
     expect((await call('POST', '/api/proposals/nada/use')).status).toBe(404)
     toProposals()
     await proposalsTurn([proposal('Rota', { 'index.html': '{% if %}' }), proposal('Sana')])
-    const [rota, sana] = deps.engine.proposals.list()
+    const [rota, sana] = [byTitle('Rota'), byTitle('Sana')]
     const bad = await call('POST', `/api/proposals/${rota!.id}/use`)
     expect(bad.status).toBe(409)
     expect(await bad.json()).toEqual({ error: 'has_errors' })
@@ -285,11 +295,8 @@ describe('API de propuestas', () => {
     expect(res.status).toBe(200)
     expect(parseSse(await res.text()).at(-1)!.type).toBe('done')
     const list = deps.engine.proposals.list()
-    expect(list.map((p) => [p.round, p.title])).toEqual([
-      [1, 'Editorial'],
-      [1, 'Brutalista'],
-      [2, 'Suiza'],
-    ])
+    expect(list.map((p) => [p.round, p.title]).slice(0, 2)).toEqual(expect.arrayContaining([[1, 'Editorial'], [1, 'Brutalista']]))
+    expect(list.map((p) => [p.round, p.title])[2]).toEqual([2, 'Suiza'])
     expect(deps.engine.proposals.currentRound()).toBe(2)
     const prompt = promptOf(calls)
     for (const s of ['Editorial', 'Brutalista', 'tipografía Editorial', 'estructura Brutalista', 'color Editorial', 'tono Brutalista']) expect(prompt).toContain(s)
@@ -364,7 +371,7 @@ describe('API de propuestas', () => {
     expect((await call('DELETE', '/api/proposals/nada')).status).toBe(404)
     toProposals()
     await proposalsTurn([proposal('A'), proposal('B')])
-    const [a, b] = deps.engine.proposals.list()
+    const [a, b] = [byTitle('A'), byTitle('B')]
     const del = await call('DELETE', `/api/proposals/${a!.id}`)
     expect(del.status).toBe(200)
     expect(await del.json()).toEqual({ deleted: true })
