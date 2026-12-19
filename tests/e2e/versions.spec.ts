@@ -1,4 +1,5 @@
 import { test, expect, type Page, type BrowserContext } from '@playwright/test'
+import { readFileSync } from 'node:fs'
 
 /** Servidor propio del árbol (ver global-setup): arranca sin usuario ni versiones. */
 const PORT = process.env.TEST_VERSIONS_PORT ?? '3102'
@@ -191,4 +192,76 @@ test('ir a Versiones y volver no pierde el mensaje a medio escribir ni los adjun
   await nav.getByRole('link', { name: 'Chat' }).click()
   await expect(composer()).toHaveValue('Esto lo sigo después')
   await expect(chip).toContainText(/listo/i)
+})
+
+/** PNG de 1×1 (rojo). */
+const PNG_1PX = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=='
+
+async function upload(name: string, mime: string, bytes: Buffer): Promise<string> {
+  return page.evaluate(
+    async ([n, m, b64]) => {
+      const bin = Uint8Array.from(atob(b64), (ch) => ch.charCodeAt(0))
+      const form = new FormData()
+      form.append('file', new File([bin], n, { type: m }))
+      const res = await fetch('/api/attachments', { method: 'POST', body: form })
+      return ((await res.json()) as { id: string }).id
+    },
+    [name, mime, bytes.toString('base64')] as const,
+  )
+}
+
+test('la vista previa carga una imagen de fondo y una fuente propia pedidas con url(/…) en el CSS', async () => {
+  const font = readFileSync('node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2')
+  const fontId = await upload('plex.woff2', 'font/woff2', font)
+  const imageId = await upload('hero.png', 'image/png', Buffer.from(PNG_1PX, 'base64'))
+  const css = [
+    '@import "tailwindcss";',
+    '@font-face { font-family: "Plex propia"; src: url("/fonts/plex.woff2") format("woff2"); }',
+    '.hero { width: 40px; height: 40px; background-image: url(/img/hero.png); }',
+    'h1 { font-family: "Plex propia", monospace; }',
+  ].join('\n')
+  const page_ = '<!doctype html><html lang="es"><head><title>Taller</title><link rel="stylesheet" href="/assets/site.css"></head><body><h1>Con fuente propia</h1><div class="hero"></div></body></html>'
+  await script([
+    { tool: 'use_attachment', input: { attachmentId: fontId, path: 'fonts/plex.woff2' } },
+    { tool: 'use_attachment', input: { attachmentId: imageId, path: 'img/hero.png' } },
+    { tool: 'write_file', input: { path: 'styles.css', content: css } },
+    { tool: 'write_file', input: { path: 'index.html', content: page_ } },
+    { text: 'Listo: fuente y fondo.' },
+  ])
+  await script([{ text: 'Fuente propia y fondo' }])
+  expect(await turn('/api/chat/send', { text: 'Poné la fuente y el fondo', attachmentIds: [] })).toMatch(/^200 /)
+
+  const statuses = new Map<string, number>()
+  const failed: string[] = []
+  page.on('response', (r) => {
+    const m = /\/preview\/[^/]+\/[^/]+(\/(?:fonts|img)\/[^?]+)/.exec(r.url())
+    if (m) statuses.set(m[1]!, r.status())
+  })
+  page.on('requestfailed', (r) => failed.push(`${r.url()} ${r.failure()?.errorText ?? ''}`))
+  await page.goto(`${ADMIN}/`)
+  const preview = page.frameLocator('iframe[title="Vista previa del borrador"]')
+  await expect(preview.getByRole('heading', { name: 'Con fuente propia' })).toBeVisible()
+  await expect.poll(() => statuses.get('/img/hero.png')).toBe(200)
+  await expect.poll(() => statuses.get('/fonts/plex.woff2')).toBe(200)
+
+  const frame = page.frames().find((f) => f.url().includes('/preview/'))!
+  // La fuente quedó cargada dentro del documento aislado (un pedido CORS desde origen opaco).
+  const fontState = await frame.evaluate(async () => {
+    await document.fonts.ready
+    await document.fonts.load('16px "Plex propia"')
+    const face = [...document.fonts].find((f) => f.family.replace(/"/g, '') === 'Plex propia')
+    return { status: face?.status ?? 'missing', check: document.fonts.check('16px "Plex propia"') }
+  })
+  expect(fontState).toEqual({ status: 'loaded', check: true })
+  // La imagen de fondo apunta a la vista previa y se puede decodificar.
+  const background = await frame.evaluate(async () => {
+    const url = getComputedStyle(document.querySelector('.hero')!).backgroundImage.replace(/^url\("?|"?\)$/g, '')
+    const img = new Image()
+    img.src = url
+    await img.decode()
+    return { url, width: img.naturalWidth }
+  })
+  expect(background.url).toContain('/preview/')
+  expect(background.width).toBe(1)
+  expect(failed.filter((f) => /\/(fonts|img)\//.test(f))).toEqual([])
 })

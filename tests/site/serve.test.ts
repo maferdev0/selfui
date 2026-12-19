@@ -211,6 +211,58 @@ describe('preview', () => {
     expect((await admin(`/preview/${token}/noexiste/`)).status).toBe(404)
     expect((await admin(`/preview/${createPreviewToken(deps.masterKey, { kind: 'node', id: 'noexiste' }).token}/noexiste/`)).status).toBe(404)
   })
+  it('CSS de la vista previa: url(/…) en la hoja compilada y en otras hojas del árbol; el publicado no cambia', async () => {
+    const cookie = await loginAs(app, deps)
+    const a = await commitSite(deps.store, {
+      'index.html': '<link rel="stylesheet" href="/assets/site.css"><link rel="stylesheet" href="/css/extra.css"><div class="hero"></div>',
+      'styles.css': '@import "tailwindcss";\n@font-face { font-family: Propia; src: url("/fonts/propia.woff2") format("woff2"); }\n.hero { background-image: url(/img/hero.jpg); }\n.d { background: url(data:image/gif;base64,R0lGOD); }\n.c { background: url(//cdn.example.com/x.png); }',
+      'css/extra.css': ".x { background: url('/img/x.png'), url(https://example.com/y.png); }",
+    })
+    deps.store.publish(a.id)
+    const token = await previewToken(cookie, a.id)
+    const prefix = `/preview/${token}/${a.id}`
+    const site = await (await admin(`${prefix}/assets/site.css`)).text()
+    // Tailwind normaliza url(x) a url("x").
+    expect(site).toContain(`url("${prefix}/fonts/propia.woff2")`)
+    expect(site).toContain(`url("${prefix}/img/hero.jpg")`)
+    expect(site).toContain('url("data:image/gif;base64,R0lGOD")')
+    expect(site).toContain('url("//cdn.example.com/x.png")')
+    const extra = await admin(`${prefix}/css/extra.css`)
+    expect(extra.headers.get('content-type')).toMatch(/^text\/css/)
+    expect(await extra.text()).toBe(`.x { background: url('${prefix}/img/x.png'), url(https://example.com/y.png); }`)
+    // El sitio publicado sirve las mismas hojas sin tocar.
+    const published = await (await pub('/assets/site.css')).text()
+    expect(published).toContain('url("/img/hero.jpg")')
+    expect(published).not.toContain('/preview/')
+    expect(await (await pub('/css/extra.css')).text()).toBe(".x { background: url('/img/x.png'), url(https://example.com/y.png); }")
+    expect(await (await pub('/')).text()).toContain('href="/assets/site.css"')
+  })
+  it('HTML de la vista previa: srcset, atributo style y bloques <style>', async () => {
+    const cookie = await loginAs(app, deps)
+    const a = await commitSite(deps.store, {
+      'index.html': '<style>.h{background:url(/img/h.jpg)}</style><div style="background:url(/img/s.jpg)"></div><img srcset="/img/a.jpg 1x, /img/b.jpg 2x" src="/img/a.jpg">',
+    })
+    const token = await previewToken(cookie, a.id)
+    const prefix = `/preview/${token}/${a.id}`
+    expect(await (await admin(`${prefix}/`)).text()).toBe(
+      `<style>.h{background:url(${prefix}/img/h.jpg)}</style><div style="background:url(${prefix}/img/s.jpg)"></div><img srcset="${prefix}/img/a.jpg 1x, ${prefix}/img/b.jpg 2x" src="${prefix}/img/a.jpg">`,
+    )
+  })
+  it('Access-Control-Allow-Origin: * solo en las respuestas de la vista previa', async () => {
+    const cookie = await loginAs(app, deps)
+    const a = await commitSite(deps.store, { 'index.html': 'x', 'fonts/f.woff2': 'woff' })
+    deps.store.publish(a.id)
+    const token = await previewToken(cookie, a.id)
+    const prefix = `/preview/${token}/${a.id}`
+    for (const url of [`${prefix}/`, `${prefix}/fonts/f.woff2`, `${prefix}/assets/site.css`, `${prefix}/no-existe`, `/preview/x/${a.id}/`]) {
+      expect((await admin(url)).headers.get('access-control-allow-origin'), url).toBe('*')
+    }
+    expect((await admin(`${prefix}/`)).headers.get('content-security-policy')).toMatch(/^sandbox allow-scripts allow-forms;/)
+    for (const url of [`/api/preview-token?node=${a.id}`, '/api/versions', '/api/auth/state', '/api/settings', '/']) {
+      expect((await admin(url, cookie)).headers.get('access-control-allow-origin'), url).toBeNull()
+    }
+    expect((await pub('/fonts/f.woff2')).headers.get('access-control-allow-origin')).toBeNull()
+  })
   it('rutas _… dan 404 en preview', async () => {
     const cookie = await loginAs(app, deps)
     const a = await commitSite(deps.store, { 'index.html': 'x', '_partials/h.html': 'p', '_collections/x/schema.json': '{"label":"X","fields":[]}' })

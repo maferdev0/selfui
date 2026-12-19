@@ -209,6 +209,7 @@ describe('API de propuestas', () => {
     expect(page.status).toBe(200)
     expect(await page.text()).toBe(`<a href="${prefix}/b">b</a>`)
     expect(page.headers.get('content-security-policy')).toMatch(/^sandbox allow-scripts allow-forms;/)
+    expect(page.headers.get('access-control-allow-origin')).toBe('*')
     expect(page.headers.get('set-cookie')).toBeNull()
     expect(await (await app.request(`${prefix}/b`, { headers: { host: ADMIN } })).text()).toBe('B')
     expect((await app.request(`${prefix}/_partials/x.html`, { headers: { host: ADMIN } })).status).toBe(404)

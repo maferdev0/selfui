@@ -9,6 +9,7 @@ import { isPage, pageUrl, renderPage, PAGE_CACHE_MAX, type PageCache, type PageR
 import { formsPublicApp } from './forms.js'
 import { createPreviewToken, verifyPreviewToken, type PreviewTarget } from './previewToken.js'
 import { ProposalStore } from '../proposals/store.js'
+import { rewriteCss, rewriteHtml } from './previewRewrite.js'
 
 const PLACEHOLDER = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'placeholder.html'), 'utf8')
 
@@ -87,9 +88,11 @@ export function siteApp(deps: Deps): Hono {
   return app
 }
 
-/** Las rutas absolutas del sitio (`href="/a"`) pasan a colgar de la vista previa (`prefix`). */
-function rewriteForPreview(html: string, prefix: string): string {
-  return html.replace(/(\s(?:href|src|action)=["']?)\/(?!\/)/gi, `$1${prefix}/`)
+/** Las rutas absolutas del sitio (`href="/a"`, `url(/a)`, `srcset`) pasan a colgar de la vista previa (`prefix`). */
+function rewriteForPreview(r: PageResult, prefix: string): PageResult['body'] {
+  if (r.contentType.startsWith('text/html')) return rewriteHtml(r.body.toString(), prefix)
+  if (r.contentType.startsWith('text/css')) return rewriteCss(r.body.toString(), prefix)
+  return r.body
 }
 
 /**
@@ -116,7 +119,15 @@ export function previewApp(deps: Deps): Hono<AuthEnv> {
   })
   const serve = (kind: PreviewTarget['kind'], base: string) =>
     app.get(`/${base}/:token/:id/*`, async (c) => {
-      const headers = { 'Content-Security-Policy': PREVIEW_CSP, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+      // El documento aislado tiene origen opaco: fuentes, módulos y `fetch` a este origen son pedidos
+      // CORS. Quien tiene la URL con token ya puede leer la respuesta, así que `*` no abre nada nuevo.
+      const headers = {
+        'Content-Security-Policy': PREVIEW_CSP,
+        'Referrer-Policy': 'no-referrer',
+        'Cache-Control': 'no-store',
+        'X-Content-Type-Options': 'nosniff',
+        'Access-Control-Allow-Origin': '*',
+      }
       const notFound = () => c.text('Not found', 404, headers)
       const token = c.req.param('token')
       const id = c.req.param('id')
@@ -127,8 +138,7 @@ export function previewApp(deps: Deps): Hono<AuthEnv> {
       const path = rawPath(c)
       if (path !== prefix && !path.startsWith(`${prefix}/`)) return notFound()
       const r = await renderPage(source, deps.store, path.slice(prefix.length) || '/', siteInfo(deps))
-      const body = typeof r.body === 'string' && r.contentType.startsWith('text/html') ? rewriteForPreview(r.body, prefix) : r.body
-      return send(c, { ...r, body }, headers)
+      return send(c, { ...r, body: rewriteForPreview(r, prefix) }, headers)
     })
   serve('node', 'preview')
   serve('proposal', 'proposal')
