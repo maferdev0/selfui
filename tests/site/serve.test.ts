@@ -1,0 +1,116 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createApp, type Deps } from '../../src/server/app.js'
+import { loginAs, makeDeps } from '../helpers.js'
+import { commitSite } from './util.js'
+
+let deps: Deps
+let app: ReturnType<typeof createApp>
+beforeEach(() => {
+  deps = makeDeps()
+  app = createApp(deps)
+})
+
+const pub = (path: string, headers: Record<string, string> = {}) => app.request(path, { headers: { host: 'mafer.dev', ...headers } })
+const admin = (path: string, cookie?: string) => app.request(path, { headers: { host: 'admin.mafer.dev', ...(cookie ? { cookie } : {}) } })
+
+const CSP = "default-src 'self'; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'"
+
+describe('sitio público', () => {
+  it('sin publicado sirve el placeholder con 200', async () => {
+    const r = await pub('/')
+    expect(r.status).toBe(200)
+    expect(await r.text()).toContain('en construcción')
+  })
+  it('público sirve el publicado aunque el borrador sea otro', async () => {
+    const a = await commitSite(deps.store, { 'index.html': 'publicado' })
+    deps.store.publish(a.id)
+    await commitSite(deps.store, { 'index.html': 'borrador' })
+    expect(deps.store.draft()!.id).not.toBe(a.id)
+    const r = await pub('/')
+    expect(await r.text()).toBe('publicado')
+  })
+  it('rutas _… dan 404', async () => {
+    const a = await commitSite(deps.store, { 'index.html': 'x', '_partials/h.html': 'p', '_collections/x/schema.json': '{"label":"X","fields":[]}' })
+    deps.store.publish(a.id)
+    for (const url of ['/_collections/x/schema.json', '/_partials/h.html', '/_derived/site.css', '/%5Fpartials/h.html', '/a/../_partials/h.html']) {
+      expect((await pub(url)).status, url).toBe(404)
+    }
+  })
+  it('usa 404.html del nodo si existe', async () => {
+    const a = await commitSite(deps.store, { 'index.html': 'x', '404.html': 'perdido' })
+    deps.store.publish(a.id)
+    const r = await pub('/nada')
+    expect(r.status).toBe(404)
+    expect(await r.text()).toBe('perdido')
+  })
+  it('cabeceras: CSP, nosniff, sin cookies, no-cache en HTML, ETag', async () => {
+    const a = await commitSite(deps.store, { 'index.html': 'x' })
+    deps.store.publish(a.id)
+    const r = await pub('/')
+    expect(r.headers.get('content-security-policy')).toBe(CSP)
+    expect(r.headers.get('x-content-type-options')).toBe('nosniff')
+    expect(r.headers.get('set-cookie')).toBeNull()
+    expect(r.headers.get('cache-control')).toBe('no-cache')
+    const etag = r.headers.get('etag')!
+    expect(etag).toMatch(/^"[0-9a-f]+"$/)
+    expect((await pub('/', { 'if-none-match': etag })).status).toBe(304)
+  })
+  it('/assets/site.css sirve _derived/site.css con clases usadas en el HTML', async () => {
+    const a = await commitSite(deps.store, { 'index.html': '<h1 class="text-3xl font-bold">x</h1>' })
+    deps.store.publish(a.id)
+    const r = await pub('/assets/site.css')
+    expect(r.status).toBe(200)
+    expect(r.headers.get('content-type')).toBe('text/css; charset=utf-8')
+    const css = await r.text()
+    expect(css).toContain('.text-3xl')
+    expect(css).toContain('.font-bold')
+    const hash = a.manifest['_derived/site.css'] ?? deps.store.get(a.id)!.manifest['_derived/site.css']!
+    expect(r.headers.get('etag')).toBe(`"${hash}"`)
+    expect(r.headers.get('cache-control')).toBe('no-cache')
+    const versioned = await pub(`/assets/site.css?v=${hash}`)
+    expect(versioned.headers.get('cache-control')).toBe('public, max-age=31536000, immutable')
+    expect((await pub('/assets/site.css?v=otro')).headers.get('cache-control')).toBe('no-cache')
+  })
+  it('sitemap lista las páginas del publicado y omite 404.html', async () => {
+    const a = await commitSite(deps.store, { 'index.html': 'x', 'a.html': 'a', 'b/index.html': 'b', '404.html': 'n', '_partials/p.html': 'p', 'img.png': 'i' })
+    deps.store.publish(a.id)
+    await commitSite(deps.store, { 'index.html': 'x', 'solo-borrador.html': 'z' })
+    const r = await pub('/sitemap.xml')
+    expect(r.headers.get('content-type')).toContain('application/xml')
+    const xml = await r.text()
+    const locs = [...xml.matchAll(/<loc>([^<]+)<\/loc>/g)].map((m) => m[1])
+    expect(locs).toEqual(['http://mafer.dev/', 'http://mafer.dev/a', 'http://mafer.dev/b'])
+  })
+  it('robots.txt apunta al sitemap', async () => {
+    const r = await pub('/robots.txt')
+    expect(r.status).toBe(200)
+    expect(await r.text()).toContain('Sitemap: http://mafer.dev/sitemap.xml')
+  })
+})
+
+describe('preview', () => {
+  it('preview exige sesión', async () => {
+    const a = await commitSite(deps.store, { 'index.html': 'x' })
+    expect((await admin(`/preview/${a.id}/`)).status).toBe(401)
+    expect((await pub(`/preview/${a.id}/`)).status).toBe(404)
+  })
+  it('sirve cualquier nodo y reescribe rutas absolutas', async () => {
+    const cookie = await loginAs(app, deps)
+    const a = await commitSite(deps.store, { 'index.html': '<link rel="stylesheet" href="/assets/site.css"><a href="/a">a</a><a href="//x.com/">x</a>', 'a.html': 'A' })
+    await commitSite(deps.store, { 'index.html': 'otro' })
+    const r = await admin(`/preview/${a.id}/`, cookie)
+    expect(r.status).toBe(200)
+    expect(await r.text()).toBe(`<link rel="stylesheet" href="/preview/${a.id}/assets/site.css"><a href="/preview/${a.id}/a">a</a><a href="//x.com/">x</a>`)
+    expect(await (await admin(`/preview/${a.id}`, cookie)).text()).toContain('/preview/')
+    expect(await (await admin(`/preview/${a.id}/a`, cookie)).text()).toBe('A')
+    expect((await admin(`/preview/${a.id}/assets/site.css`, cookie)).status).toBe(200)
+    expect((await admin('/preview/noexiste/', cookie)).status).toBe(404)
+  })
+  it('rutas _… dan 404 en preview', async () => {
+    const cookie = await loginAs(app, deps)
+    const a = await commitSite(deps.store, { 'index.html': 'x', '_partials/h.html': 'p', '_collections/x/schema.json': '{"label":"X","fields":[]}' })
+    for (const url of ['/_collections/x/schema.json', '/_partials/h.html']) {
+      expect((await admin(`/preview/${a.id}${url}`, cookie)).status, url).toBe(404)
+    }
+  })
+})
