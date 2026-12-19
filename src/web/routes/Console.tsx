@@ -12,24 +12,34 @@ import { Chat } from './Chat'
 
 /** La pantalla de versiones (SVG, miniaturas) se baja la primera vez que se abre. */
 const Versions = lazy(() => import('./Versions').then((m) => ({ default: m.Versions })))
+const Content = lazy(() => import('./Content').then((m) => ({ default: m.Content })))
+const Submissions = lazy(() => import('./Submissions').then((m) => ({ default: m.Submissions })))
+const Files = lazy(() => import('./Files').then((m) => ({ default: m.Files })))
+const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Settings })))
 
-export type Screen = 'chat' | 'versions'
-const PATHS: Record<Screen, string> = { chat: '/', versions: '/versions' }
-const screenOf = (path: string): Screen => (path === PATHS.versions ? 'versions' : 'chat')
+export type Screen = 'chat' | 'versions' | 'content' | 'submissions' | 'files' | 'settings'
+const SCREENS: Screen[] = ['chat', 'versions', 'content', 'submissions', 'files', 'settings']
+const PATHS: Record<Screen, string> = { chat: '/', versions: '/versions', content: '/content', submissions: '/submissions', files: '/files', settings: '/settings' }
+const screenOf = (path: string): Screen => SCREENS.find((s) => s !== 'chat' && PATHS[s] === path) ?? 'chat'
+/** Destino dentro de la pantalla (`#…`): p. ej. el historial de los ajustes. */
+const anchorOf = () => (location.hash.length > 1 ? decodeURIComponent(location.hash.slice(1)) : null)
+/** Id de la sección de historial en Ajustes (ver `Settings.HISTORY_SECTION`). */
+const HISTORY_ANCHOR = 'settings-history'
 
 /** Pantalla según la ruta; `go` cambia de pantalla sin recargar (y el botón Atrás vuelve). */
-function useScreen(): [Screen, (s: Screen) => void] {
-  const [screen, setScreen] = useState<Screen>(() => screenOf(location.pathname))
+function useScreen(): [Screen, string | null, (s: Screen, anchor?: string) => void] {
+  const [place, setPlace] = useState<{ screen: Screen; anchor: string | null }>(() => ({ screen: screenOf(location.pathname), anchor: anchorOf() }))
   useEffect(() => {
-    const onPop = () => setScreen(screenOf(location.pathname))
+    const onPop = () => setPlace({ screen: screenOf(location.pathname), anchor: anchorOf() })
     window.addEventListener('popstate', onPop)
     return () => window.removeEventListener('popstate', onPop)
   }, [])
-  const go = useCallback((s: Screen) => {
-    if (location.pathname !== PATHS[s]) history.pushState(null, '', PATHS[s])
-    setScreen(s)
+  const go = useCallback((s: Screen, anchor?: string) => {
+    const url = anchor ? `${PATHS[s]}#${anchor}` : PATHS[s]
+    if (location.pathname + location.hash !== url) history.pushState(null, '', url)
+    setPlace({ screen: s, anchor: anchor ?? null })
   }, [])
-  return [screen, go]
+  return [place.screen, place.anchor, go]
 }
 
 /** Foco en un campo donde Ctrl/Cmd+Z es del texto, no del sitio. */
@@ -45,13 +55,16 @@ function inTextField(el: Element | null): boolean {
  * elegida y el pie de imprenta. La conversación y el árbol viven acá, así un turno sigue al pasar
  * de una pantalla a otra y las dos ven el mismo borrador.
  */
-export function Console({ settings, onLogout }: { settings: SettingsView; onLogout: () => void }) {
+export function Console({ settings, onLogout, onSettingsChanged }: { settings: SettingsView; onLogout: () => void; onSettingsChanged: () => void }) {
   const t = useT()
-  const [screen, go] = useScreen()
+  const [screen, anchor, go] = useScreen()
   const chat = useChat()
   const versions = useVersions(`${chat.nodeTick}:${chat.running}`, chat.refreshState)
   const [publishId, setPublishId] = useState<string | null>(null)
   const [branchDialog, setBranchDialog] = useState(false)
+  // Reintento de un cambio de contenido rechazado por el máximo de ramas (gana al del chat).
+  const [contentRetry, setContentRetry] = useState<(() => Promise<void>) | null>(null)
+  const openHistorySettings = useCallback(() => go('settings', HISTORY_ANCHOR), [go])
 
   const logout = async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
@@ -105,7 +118,7 @@ export function Console({ settings, onLogout }: { settings: SettingsView; onLogo
             {t('app.console')} · {location.host}
           </span>
           <nav className="console-nav" aria-label={t('nav.label')}>
-            {(['chat', 'versions'] as const).map((s) => (
+            {SCREENS.map((s) => (
               <a key={s} href={PATHS[s]} aria-current={screen === s ? 'page' : undefined} onClick={link(s)}>
                 {t(`nav.${s}`)}
               </a>
@@ -139,8 +152,8 @@ export function Console({ settings, onLogout }: { settings: SettingsView; onLogo
         ) : null}
       </div>
       {/* El chat queda montado (oculto) en las otras pantallas: no se pierde lo que se estaba escribiendo. */}
-      <Chat chat={chat} onChooseBranch={() => setBranchDialog(true)} hidden={screen !== 'chat'} />
-      {screen === 'versions' ? (
+      <Chat chat={chat} onChooseBranch={() => setBranchDialog(true)} onOpenHistorySettings={openHistorySettings} hidden={screen !== 'chat'} />
+      {screen !== 'chat' ? (
         <Suspense
           fallback={
             <p className="meta p-6" role="status">
@@ -148,14 +161,44 @@ export function Console({ settings, onLogout }: { settings: SettingsView; onLogo
             </p>
           }
         >
-          <Versions
-            versions={versions}
-            running={chat.running}
-            onPublish={(id) => {
-              versions.dismissError()
-              setPublishId(id)
-            }}
-          />
+          {screen === 'versions' ? (
+            <Versions
+              versions={versions}
+              running={chat.running}
+              onPublish={(id) => {
+                versions.dismissError()
+                setPublishId(id)
+              }}
+            />
+          ) : screen === 'content' ? (
+            <Content
+              versions={versions}
+              running={chat.running}
+              onSaved={async () => {
+                // Versión nueva: el árbol y la vista previa del chat siguen al borrador.
+                await Promise.all([versions.refresh(), chat.refreshState()])
+              }}
+              limits={{
+                onBranchLimit: (retryContent) => {
+                  setContentRetry(() => retryContent)
+                  setBranchDialog(true)
+                },
+                onOpenHistorySettings: openHistorySettings,
+              }}
+            />
+          ) : screen === 'submissions' ? (
+            <Submissions />
+          ) : screen === 'files' ? (
+            <Files versions={versions} />
+          ) : (
+            <Settings
+              focus={anchor}
+              onSaved={() => {
+                onSettingsChanged()
+                void versions.refresh()
+              }}
+            />
+          )}
         </Suspense>
       ) : null}
       <Slug />
@@ -174,12 +217,17 @@ export function Console({ settings, onLogout }: { settings: SettingsView; onLogo
       <BranchLimitDialog
         open={branchDialog}
         versions={versions}
-        onClose={() => setBranchDialog(false)}
+        onClose={() => {
+          setBranchDialog(false)
+          setContentRetry(null)
+        }}
         onRetry={
-          retry
+          contentRetry || retry
             ? async () => {
+                const again = contentRetry ?? retry!
                 setBranchDialog(false)
-                await retry()
+                setContentRetry(null)
+                await again()
               }
             : null
         }

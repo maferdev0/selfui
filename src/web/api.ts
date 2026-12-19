@@ -56,6 +56,10 @@ export interface SettingsView {
   locale: 'es' | 'en'
   currentModel: string | null
   webSearch: boolean
+  historyDepth: number
+  maxBranches: number
+  maxForkDepth: number
+  modelOverrides: Record<string, Partial<Capabilities>>
 }
 export interface ProviderStatus {
   id: 'anthropic' | 'openai' | 'google'

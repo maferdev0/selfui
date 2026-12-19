@@ -40,7 +40,7 @@ function usePaneWidth(): [number, (w: number) => void] {
  * escribiendo ni los adjuntos, pero fuera de la vista y del teclado (`inert`) y sin los iframes
  * del panel.
  */
-export function Chat({ chat, onChooseBranch, hidden = false }: { chat: UseChat; onChooseBranch: () => void; hidden?: boolean }) {
+export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = false }: { chat: UseChat; onChooseBranch: () => void; onOpenHistorySettings?: () => void; hidden?: boolean }) {
   const t = useT()
   const models = useModels()
   const uploads = useUploads(t('composer.untitled'))
@@ -185,7 +185,7 @@ export function Chat({ chat, onChooseBranch, hidden = false }: { chat: UseChat; 
               {t('chat.reconnecting')}
             </p>
           ) : null}
-          {chat.problem ? <ProblemNotice problem={chat.problem} chat={chat} models={models} onPickModel={() => modelSelect.current?.focus()} onChooseBranch={onChooseBranch} /> : null}
+          {chat.problem ? <ProblemNotice problem={chat.problem} chat={chat} models={models} onPickModel={() => modelSelect.current?.focus()} onChooseBranch={onChooseBranch} onOpenHistorySettings={onOpenHistorySettings} /> : null}
           <Composer
             ref={composer}
             running={chat.running}
@@ -242,10 +242,32 @@ export function Chat({ chat, onChooseBranch, hidden = false }: { chat: UseChat; 
 }
 
 /** Avisos del chat con lo que se puede hacer en cada caso. */
-function ProblemNotice({ problem, chat, models, onPickModel, onChooseBranch }: { problem: ChatProblem; chat: UseChat; models: Models; onPickModel: () => void; onChooseBranch: () => void }) {
+function ProblemNotice({
+  problem,
+  chat,
+  models,
+  onPickModel,
+  onChooseBranch,
+  onOpenHistorySettings,
+}: {
+  problem: ChatProblem
+  chat: UseChat
+  models: Models
+  onPickModel: () => void
+  onChooseBranch: () => void
+  onOpenHistorySettings?: () => void
+}) {
   const t = useT()
   const known = ['image', 'pdf', 'audio', 'video', 'text', 'other'] as const
   const kinds = (list: string[]) => list.map((k) => ((known as readonly string[]).includes(k) ? t(`kind.${k as (typeof known)[number]}`) : k)).join(', ')
+  // El aviso de bifurcación lleva a Ajustes → Historial, donde se sube el límite.
+  const historyLink = onOpenHistorySettings ? (
+    <p>
+      <Button size="sm" variant="secondary" onClick={onOpenHistorySettings}>
+        {t('settings.history.open')}
+      </Button>
+    </p>
+  ) : null
   const chooseBranch = (
     <Button size="sm" variant="secondary" onClick={onChooseBranch}>
       {t('problem.branchLimit.choose')}
@@ -305,6 +327,7 @@ function ProblemNotice({ problem, chat, models, onPickModel, onChooseBranch }: {
           </p>
           <p className="problem-verbatim">{problem.message}</p>
           {problem.code === 'branch_limit' ? chooseBranch : null}
+          {problem.code === 'fork_depth' ? historyLink : null}
           {problem.messageId && problem.code !== 'branch_limit' && problem.code !== 'fork_depth' ? (
             <Button size="sm" variant="secondary" onClick={() => void chat.regenerate(problem.messageId!)}>
               {t('problem.retry')}
@@ -318,6 +341,7 @@ function ProblemNotice({ problem, chat, models, onPickModel, onChooseBranch }: {
         <>
           <p>{problem.code === 'branch_limit' ? t('problem.branchLimit') : problem.code === 'fork_depth' ? t('problem.forkDepth') : t('problem.conflict', { code: problem.code })}</p>
           {problem.code === 'branch_limit' ? chooseBranch : null}
+          {problem.code === 'fork_depth' ? historyLink : null}
         </>
       )
       break

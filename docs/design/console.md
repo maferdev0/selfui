@@ -192,7 +192,28 @@ Muestras a 2x en claro y oscuro: `versions-linear-*.png` (historial lineal), `ve
 - **Teclado**: el árbol es `role="tree"` plano con `aria-level` y foco itinerante: ↑ ↓ recorren la
   línea, ← → saltan entre una rama (o brote) y su origen, Enter elige o despliega, `-` pliega.
 
-## Para las pantallas siguientes
+## Contenido, envíos, archivos y ajustes (Tarea 17)
 
-- La navegación de la cabecera (`console-nav`) se extiende con Contenido, Envíos, Archivos y Ajustes.
-- Contenido, envíos, archivos: tablas como la de proveedores.
+Muestras a 2x: `content-light.png`, `content-dark.png`, `submissions-light.png`, `files-light.png`,
+`settings-light.png` (se regeneran con `npx tsx scripts/work-screenshots.ts`).
+
+- **Pantallas de trabajo** (`ui/Work.tsx`): la boleta de siempre con el nombre de la sección y los
+  datos en mono (borrador, conteos) y una mesa en dos: un **índice** con filete de tinta a la
+  derecha (colecciones, formularios, archivos o secciones de ajustes; el renglón actual con la barra
+  de acento y `aria-current`) y la **hoja** sobre la retícula.
+- **Libros de registro**, no grillas de tarjetas: la tabla de proveedores con id en mono, filetes
+  finos entre filas y acciones discretas a la derecha. Una colección vacía es la tabla con su
+  cabecera y un renglón «Sin entradas todavía», con «+ Agregar entrada» arriba.
+- **Editar una entrada** abre el formulario dentro de la tabla, en papel hundido bajo la fila (que
+  queda marcada con la barra de acento): un campo por tipo del esquema — texto, número, fecha,
+  imagen y URL en mono, casilla para sí/no, y `richtext` como el código Markdown/HTML tal cual en un
+  área de texto. Guardar dice que crea una versión y que Deshacer la revierte; un requerido vacío o
+  un valor inválido se marca en su campo; con un turno en curso, un aviso y nada se guarda.
+- **Envíos**: lo que escribió un visitante se muestra como texto plano, con saltos de línea, nunca
+  como HTML, Markdown ni enlace. NUEVO (sello discontinuo) / LEÍDO (sin filete): el estado se lee,
+  no depende del color. Borrar pasa por un diálogo; 50 por página.
+- **Archivos**: solo lectura; el código en un `<pre>` con filete, en mono. Las imágenes del sitio se
+  muestran por la vista previa aislada (token por versión), sobre un damero de retícula.
+- **Ajustes**: secciones numeradas A–E (sitio, claves, modelos, historial, cuenta), cada una guarda
+  por su cuenta y confirma con «Guardado» en mono. Los avisos de bifurcación (chat y contenido)
+  llevan a «Ajustes → Historial» (`/settings#settings-history`).

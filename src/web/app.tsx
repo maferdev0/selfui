@@ -46,7 +46,7 @@ export function App() {
       {screen.kind === 'setup' ? <Setup onDone={done} /> : null}
       {screen.kind === 'ready' ? (
         <Suspense fallback={<Loading />}>
-          <Console settings={screen.settings} onLogout={done} />
+          <Console settings={screen.settings} onLogout={done} onSettingsChanged={done} />
         </Suspense>
       ) : null}
     </I18nProvider>

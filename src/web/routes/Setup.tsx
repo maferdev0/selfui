@@ -165,7 +165,7 @@ function groupByProvider(models: ModelEntry[]): [string, ModelEntry[]][] {
 }
 
 /** Tabla de proveedores: estado, últimos 4 caracteres y edición en línea de la clave. */
-function ProviderTable({ providers, fake, onChanged }: { providers: ProviderStatus[] | null; fake: boolean; onChanged: (p: ProviderStatus[]) => void }) {
+export function ProviderTable({ providers, fake, onChanged }: { providers: ProviderStatus[] | null; fake: boolean; onChanged: (p: ProviderStatus[]) => void }) {
   const t = useT()
   const [editing, setEditing] = useState<ProviderStatus['id'] | null>(null)
   const [busy, setBusy] = useState<ProviderStatus['id'] | null>(null)

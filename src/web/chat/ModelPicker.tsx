@@ -6,6 +6,9 @@ import { Choice } from '../ui/Field'
 const PROVIDER_NAMES: Record<string, string> = { anthropic: 'Anthropic', openai: 'OpenAI', google: 'Google' }
 const providerOf = (ref: string) => ref.slice(0, ref.indexOf(':'))
 
+/** Evento de ventana: los ajustes de modelos cambiaron fuera del chat. */
+export const MODELS_CHANGED = 'selfui:models-changed'
+
 export interface Models {
   list: ModelEntry[] | null
   current: string | null
@@ -26,8 +29,14 @@ export function useModels(): Models {
   const [error, setError] = useState(false)
 
   useEffect(() => {
-    void api<ModelList>('/api/models').then(setData, () => setData({ models: [], current: null, effort: 'medium' }))
-    void api<SettingsView>('/api/settings').then((s) => setWebSearchState(s.webSearch), () => {})
+    const load = () => {
+      void api<ModelList>('/api/models').then(setData, () => setData({ models: [], current: null, effort: 'medium' }))
+      void api<SettingsView>('/api/settings').then((s) => setWebSearchState(s.webSearch), () => {})
+    }
+    load()
+    // Ajustes cambió modelos visibles, capacidades o la búsqueda web: el chat sigue montado y se entera.
+    window.addEventListener(MODELS_CHANGED, load)
+    return () => window.removeEventListener(MODELS_CHANGED, load)
   }, [])
 
   const setModel = useCallback(
