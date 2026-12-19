@@ -1,0 +1,132 @@
+import { Hono } from 'hono'
+import type { Context, MiddlewareHandler } from 'hono'
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie'
+import { getConnInfo } from '@hono/node-server/conninfo'
+import { hash, verify } from '@node-rs/argon2'
+import { z } from 'zod'
+import type { Deps } from '../app.js'
+import type { Config } from '../config.js'
+import { hasUser, verifyInstallToken } from './install.js'
+import { RateLimiter } from './ratelimit.js'
+import {
+  SESSION_COOKIE,
+  SESSION_TTL_MS,
+  createSession,
+  destroySession,
+  getSessionUser,
+  type SessionUser,
+} from './sessions.js'
+
+export type AuthEnv = { Variables: { user: SessionUser } }
+
+const credentials = z.object({
+  username: z.string().trim().min(1).max(64),
+  password: z.string().min(10).max(1024),
+})
+const installBody = credentials.extend({ token: z.string().min(1).max(256) })
+const loginBody = z.object({ username: z.string().max(64), password: z.string().max(1024) })
+
+export function clientIp(c: Context): string {
+  const fwd = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
+  if (fwd) return fwd
+  try {
+    return getConnInfo(c).remote.address ?? 'unknown'
+  } catch {
+    return 'unknown'
+  }
+}
+
+/** Rutas protegidas: exige cookie de sesión válida y deja `user` en el contexto. */
+export function requireSession(deps: Pick<Deps, 'db'>): MiddlewareHandler<AuthEnv> {
+  return async (c, next) => {
+    const user = getSessionUser(deps.db, getCookie(c, SESSION_COOKIE))
+    if (!user) return c.json({ error: 'unauthorized' }, 401)
+    c.set('user', user)
+    await next()
+  }
+}
+
+/** Rechaza (403) métodos mutantes con cabecera Origin que no sea el host de admin. */
+export function originGuard(config: Config): MiddlewareHandler {
+  const adminHost = config.adminHost.replace(/:\d+$/, '')
+  return async (c, next) => {
+    if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(c.req.method)) {
+      const origin = c.req.header('origin')
+      if (origin !== undefined) {
+        let host: string | null = null
+        try {
+          host = new URL(origin).hostname.toLowerCase()
+        } catch {
+          host = null
+        }
+        if (host !== adminHost) return c.json({ error: 'forbidden origin' }, 403)
+      }
+    }
+    await next()
+  }
+}
+
+export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
+  const { db, config } = deps
+  const routes = new Hono<AuthEnv>()
+  const limiter = new RateLimiter(5, 15 * 60 * 1000)
+  let dummyHash: Promise<string> | null = null // para igualar tiempos con usuario inexistente
+
+  const startSession = (c: Context, userId: number) => {
+    setCookie(c, SESSION_COOKIE, createSession(db, userId), {
+      httpOnly: true,
+      sameSite: 'Strict',
+      path: '/',
+      secure: config.production,
+      maxAge: SESSION_TTL_MS / 1000,
+    })
+  }
+
+  routes.get('/api/auth/state', (c) =>
+    c.json({ installed: hasUser(db), authenticated: getSessionUser(db, getCookie(c, SESSION_COOKIE)) !== null }),
+  )
+
+  routes.post('/api/auth/install', async (c) => {
+    if (!limiter.hit(`install:${clientIp(c)}`)) return c.json({ error: 'too many attempts' }, 429)
+    if (hasUser(db)) return c.json({ error: 'already installed' }, 409)
+    const body = installBody.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'invalid input' }, 400)
+    if (!verifyInstallToken(db, body.data.token)) return c.json({ error: 'invalid token' }, 401)
+    const passwordHash = await hash(body.data.password)
+    const userId = db.transaction(() => {
+      if (hasUser(db)) return null
+      const r = db
+        .prepare('INSERT INTO users (username, password_hash, created_at) VALUES (?, ?, ?)')
+        .run(body.data.username, passwordHash, Date.now())
+      db.prepare('DELETE FROM install_token').run()
+      return Number(r.lastInsertRowid)
+    })()
+    if (userId === null) return c.json({ error: 'already installed' }, 409)
+    startSession(c, userId)
+    return c.json({ ok: true })
+  })
+
+  routes.post('/api/auth/login', async (c) => {
+    if (!limiter.hit(`login:${clientIp(c)}`)) return c.json({ error: 'too many attempts' }, 429)
+    const body = loginBody.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'invalid input' }, 400)
+    const row = db
+      .prepare('SELECT id, password_hash AS passwordHash FROM users WHERE username = ?')
+      .get(body.data.username.trim()) as { id: number; passwordHash: string } | undefined
+    dummyHash ??= hash('selfui-dummy-password')
+    const ok = await verify(row?.passwordHash ?? (await dummyHash), body.data.password).catch(() => false)
+    if (!row || !ok) return c.json({ error: 'invalid credentials' }, 401)
+    startSession(c, row.id)
+    return c.json({ ok: true })
+  })
+
+  routes.post('/api/auth/logout', (c) => {
+    destroySession(db, getCookie(c, SESSION_COOKIE))
+    deleteCookie(c, SESSION_COOKIE, { path: '/' })
+    return c.json({ ok: true })
+  })
+
+  routes.get('/api/me', requireSession(deps), (c) => c.json({ username: c.get('user').username }))
+
+  return routes
+}

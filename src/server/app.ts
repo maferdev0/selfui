@@ -6,13 +6,16 @@ import type { Config } from './config.js'
 import type { Db } from './db.js'
 import type { Settings } from './settings.js'
 import { hostKind } from './host.js'
+import { createAuthRoutes, originGuard } from './auth/routes.js'
 
 export type Deps = { config: Config; db: Db; settings: Settings }
 
 const PLACEHOLDER = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'site', 'placeholder.html'), 'utf8')
 
-function createAdmin(_deps: Deps): Hono {
+function createAdmin(deps: Deps): Hono {
   const admin = new Hono()
+  admin.use('*', originGuard(deps.config))
+  admin.route('/', createAuthRoutes(deps))
   admin.get('/api/health', (c) => c.json({ ok: true }))
   return admin
 }
@@ -30,7 +33,7 @@ export function createApp(deps: Deps): Hono {
   app.get('/_health', (c) => c.text('ok'))
   app.all('*', (c) => {
     const target = hostKind(c.req.header('host'), deps.config) === 'admin' ? admin : site
-    return target.fetch(c.req.raw)
+    return target.fetch(c.req.raw, c.env)
   })
   return app
 }
