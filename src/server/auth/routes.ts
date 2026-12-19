@@ -140,15 +140,18 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
   routes.get('/api/me', requireSession(deps), (c) => c.json({ username: c.get('user').username }))
 
   /**
-   * Cambio de contraseña: cada intento cuenta en el limitador (como el acceso); con la actual
+   * Cambio de contraseña: cada intento cuenta en el limitador, por usuario (como el acceso, pero sin
+   * depender de la IP que declara el cliente); con la actual
    * correcta guarda la nueva y cierra todas las demás sesiones, no la de este pedido.
    */
   routes.post('/api/account/password', requireSession(deps), async (c) => {
-    const key = `password:${clientIp(c)}`
+    // Por usuario, no por IP: `X-Forwarded-For` lo elige el cliente, y con una cookie robada
+    // rotarlo daría intentos sin límite contra la contraseña actual.
+    const user = c.get('user')
+    const key = `password:${user.id}`
     if (!limiter.hit(key)) return c.json({ error: 'too many attempts' }, 429)
     const body = passwordBody.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: 'invalid input' }, 400)
-    const user = c.get('user')
     const row = db.prepare('SELECT password_hash AS passwordHash FROM users WHERE id = ?').get(user.id) as { passwordHash: string } | undefined
     const ok = row ? await verify(row.passwordHash, body.data.current).catch(() => false) : false
     if (!ok) return c.json({ error: 'invalid credentials' }, 401)

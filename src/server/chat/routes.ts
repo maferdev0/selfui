@@ -9,8 +9,7 @@ import { StageError } from './stages.js'
 import { checkAttachments, UnknownAttachmentError, UnsupportedAttachmentsError } from '../attachments/store.js'
 import { listAllModels } from '../llm/providers.js'
 import type { ModelRef } from '../llm/capabilities.js'
-import { isPage, pageUrl } from '../site/render.js'
-import type { VNode } from '../versions/store.js'
+import { draftView } from '../versions/draftView.js'
 
 /** Modelos sugeridos cuando el actual no lee un adjunto: visibles y que leen todos los tipos del mensaje. */
 export const MAX_SUGGESTED_MODELS = 3
@@ -74,13 +73,6 @@ export function startFailure(c: Context, e: unknown): Response {
   if (e instanceof NoModelError) return c.json({ error: 'no_model' }, 409)
   if (e instanceof ConflictError) return c.json({ error: e.code }, e.code === 'not_found' ? 404 : 409)
   throw e
-}
-
-/** Lo que la consola necesita del borrador: qué mostrar en la vista previa y si tiene errores. */
-export function draftView(node: VNode | null) {
-  if (!node) return null
-  const pages = [...new Set(Object.keys(node.manifest).filter(isPage).map(pageUrl))].sort()
-  return { id: node.id, summary: node.summary, createdAt: node.createdAt, hasErrors: node.hasErrors, errors: node.errors, pages }
 }
 
 export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine' | 'keys' | 'settings' | 'llm' | 'store'>, opts: { pingMs?: number } = {}): Hono<AuthEnv> {

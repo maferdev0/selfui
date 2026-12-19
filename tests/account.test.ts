@@ -52,11 +52,15 @@ describe('POST /api/account/password', () => {
     expect((await login(PASSWORD)).status).toBe(200)
   })
 
-  it('los intentos fallidos cuentan en el limitador: al sexto → 429, aun con la correcta', async () => {
-    for (let i = 0; i < 5; i++) expect((await change({ current: 'no-es-esta-clave', next: 'otra-clave-bien-larga' })).status).toBe(401)
-    expect((await change({ current: PASSWORD, next: 'otra-clave-bien-larga' })).status).toBe(429)
-    // Desde otra dirección no se ve afectado.
-    expect((await change({ current: PASSWORD, next: 'otra-clave-bien-larga' }, cookie, { 'x-forwarded-for': '10.0.0.9' })).status).toBe(200)
+  it('los intentos fallidos cuentan por usuario: al sexto → 429, aun con la correcta y cambiando X-Forwarded-For', async () => {
+    for (let i = 0; i < 5; i++) {
+      const res = await change({ current: 'no-es-esta-clave', next: 'otra-clave-bien-larga' }, cookie, { 'x-forwarded-for': `10.9.0.${i}` })
+      expect(res.status).toBe(401)
+    }
+    for (const ip of ['10.0.0.7', '10.0.0.9', '203.0.113.5']) {
+      expect((await change({ current: PASSWORD, next: 'otra-clave-bien-larga' }, cookie, { 'x-forwarded-for': ip })).status).toBe(429)
+    }
+    expect((await login(PASSWORD)).status).toBe(200)
   })
 
   it('la nueva sigue la política de la instalación (10 a 1024 caracteres)', async () => {
