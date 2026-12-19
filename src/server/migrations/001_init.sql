@@ -1,0 +1,2 @@
+CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT);
+CREATE TABLE migrations (id INTEGER PRIMARY KEY);

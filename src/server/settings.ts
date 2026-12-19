@@ -1,0 +1,43 @@
+import type { Db } from './db.js'
+
+export interface SettingsMap {
+  historyDepth: number
+  maxBranches: number
+  siteName: string
+  locale: 'es' | 'en'
+  maxForkDepth: number
+  hiddenModels: string[]
+  currentModel: string | null
+  currentEffort: 'low' | 'medium' | 'high'
+  webSearch: boolean
+  modelOverrides: Record<string, object>
+}
+
+const DEFAULTS: SettingsMap = {
+  historyDepth: 10,
+  maxBranches: 20,
+  siteName: '',
+  locale: 'es',
+  maxForkDepth: 10,
+  hiddenModels: [],
+  currentModel: null,
+  currentEffort: 'medium',
+  webSearch: true,
+  modelOverrides: {},
+}
+
+export class Settings {
+  constructor(private db: Db) {}
+
+  get<K extends keyof SettingsMap>(key: K): SettingsMap[K] {
+    const row = this.db.prepare('SELECT value FROM settings WHERE key = ?').get(key) as { value: string } | undefined
+    if (!row) return structuredClone(DEFAULTS[key])
+    return JSON.parse(row.value) as SettingsMap[K]
+  }
+
+  set<K extends keyof SettingsMap>(key: K, value: SettingsMap[K]): void {
+    this.db
+      .prepare('INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value')
+      .run(key, JSON.stringify(value))
+  }
+}
