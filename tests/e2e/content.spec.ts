@@ -165,18 +165,23 @@ test('archivos: el código de una plantilla se lee como texto', async () => {
 })
 
 test('ajustes: el aviso de bifurcación en Contenido lleva al historial, donde los límites fuera de rango se rechazan', async () => {
-  // Rama de una rama con el máximo en 1: desde el borrador (que ya tiene hijos) se abre una rama,
-  // se sigue, se deshace y se edita otra vez → quedaría en el nivel 2.
+  // El nivel se mide contra la línea principal. Con el máximo en 1: desde el borrador B se sigue
+  // (uno → dos), se deshace y se cambia otra vez (uno → tres: «dos» queda en el nivel 1, se puede).
+  // Al volver a B y editar, la línea uno → tres pasaría a ser rama y «dos», rama de esa rama: nivel 2.
   await ok('PATCH', '/api/settings', { maxForkDepth: 1 })
   await ok('PUT', '/api/content/proyectos/casa-roja', { data: { titulo: 'Rama uno' } })
   await ok('PUT', '/api/content/proyectos/casa-roja', { data: { titulo: 'Rama dos' } })
+  await ok('POST', '/api/versions/undo')
+  await ok('PUT', '/api/content/proyectos/casa-roja', { data: { titulo: 'Rama tres' } })
+  await ok('POST', '/api/versions/undo')
   await ok('POST', '/api/versions/undo')
   await page.goto(`${ADMIN}/content`)
   await page.getByRole('row').filter({ hasText: 'casa-roja' }).getByRole('button', { name: /Editar/ }).click()
   await page.getByRole('form', { name: 'Editar la entrada casa-roja' }).getByLabel('titulo *').fill('Nivel dos')
   await page.getByRole('button', { name: 'Guardar' }).click()
-  const alert = page.getByRole('alert').filter({ hasText: 'niveles de bifurcación' })
+  const alert = page.getByRole('alert').filter({ hasText: 'más niveles que el máximo' })
   await expect(alert).toBeVisible()
+  await expect(alert).toContainText('Archivá las ramas más profundas')
   await alert.getByRole('button', { name: 'Abrir Ajustes → Historial' }).click()
   await expect(page).toHaveURL(`${ADMIN}/settings#settings-history`)
 
