@@ -217,3 +217,53 @@ Muestras a 2x: `content-light.png`, `content-dark.png`, `submissions-light.png`,
 - **Ajustes**: secciones numeradas A–E (sitio, claves, modelos, historial, cuenta), cada una guarda
   por su cuenta y confirma con «Guardado» en mono. Los avisos de bifurcación (chat y contenido)
   llevan a «Ajustes → Historial» (`/settings#settings-history`).
+
+## Responsive
+
+De 320 px a pantallas anchas, sin scroll horizontal de la página: lo que es ancho de por sí (la
+boleta del chat, la tira de índices, el código de un archivo) se desplaza dentro de su caja o se
+reacomoda. Mismo estilo de casa en todos los anchos: filetes, esquinas rectas, nada de tarjetas ni
+sombras. Muestras a 2x en 390 × 844: `phone-chat-light.png`, `phone-chat-dark.png`,
+`phone-chat-preview-light.png`, `phone-versions-light.png`, `phone-content-light.png`,
+`phone-settings-light.png` (se regeneran con `npx tsx scripts/responsive-screenshots.ts`; con
+`--all <dir>` saca todas las pantallas en los cuatro anchos e imprime la auditoría).
+
+**Cortes** (constantes en `ui/breakpoints.ts`; los mismos números en `styles/app.css`):
+
+| Corte | Qué cambia |
+| --- | --- |
+| ≤ 1360 px | La cabecera esconde los datos secundarios. |
+| ≤ 1100 px | Las secciones bajan a su propio renglón bajo la cabecera. |
+| ≤ 900 px (`NARROW`) | Chat en pestañas; Versiones muestra árbol o versión; índices en tira horizontal; comparar apila A sobre B. |
+| ≤ 640 px (`PHONE`) | Secciones en un menú; una columna; libros de registro en renglones rótulo/valor. |
+| ≤ 400 px | El logotipo queda solo como signo (el nombre sigue para lectores de pantalla). |
+| `pointer: coarse` | Objetivos de 44 × 44 (`--control-h`), nada que solo aparezca con hover. |
+
+- **Un solo árbol.** Los cortes cambian CSS y atributos (`useMedia` solo para `role`, `data-*` y
+  foco), nunca montan otro componente: girar o achicar la ventana no desmonta el chat ni pierde el
+  texto o los adjuntos del compositor. El chat sigue montado (oculto e `inert`) en las otras
+  secciones.
+- **Chat angosto:** un `tablist` «Vista del chat» con Conversación (por defecto) y el panel de la
+  etapa (Brief, Propuestas o Vista previa), con flechas, Inicio y Fin. El compositor queda siempre
+  al pie de la conversación; el sello «En curso» se ve desde cualquiera de las dos pestañas. Buscar
+  se abre con su botón.
+- **Versiones angosto:** primero el árbol; elegir una versión muestra su ficha con «← Árbol» para
+  volver (el foco va al título y vuelve al renglón). Los diálogos caben en la pantalla
+  (`max-height` en `dvh`) y desplazan su cuerpo, con el pie siempre visible.
+- **Menú de secciones** (≤ 640 px): un botón con el nombre de la sección actual
+  (`aria-expanded`, `aria-controls`), las seis secciones en dos columnas; Escape cierra y devuelve
+  el foco.
+- **Libros de registro** (`ledger-stack`): en teléfono cada fila es un bloque con el rótulo de la
+  columna (`data-label`) en mono a la izquierda del valor.
+- **Tacto:** campos a 16 px en pantallas chicas o con dedo (iOS no hace zoom); acciones que en
+  escritorio aparecen al pasar el mouse están siempre visibles sin hover.
+- **Viewport:** `width=device-width, initial-scale=1, viewport-fit=cover,
+  interactive-widget=resizes-content`; alturas en `dvh`/`svh`, nunca `100vh`; márgenes con
+  `env(safe-area-inset-*)`. El teclado achica el viewport y el compositor queda arriba de él
+  (verificado en emulación de Chromium, no en un iPhone real).
+- **Vista previa:** Escritorio (1280), Tableta (768) y Móvil (390). Si el dispositivo no entra en
+  el panel, se dibuja a su ancho real y se achica, con la escala anotada en mono
+  («1280 px · a 49 %»). El mismo selector está en la vista grande de una propuesta.
+- **Prueba:** `tests/e2e/responsive.spec.ts` recorre cada pantalla a 320 × 640, 390 × 844,
+  768 × 1024 y 1280 × 800 con la auditoría de `tests/e2e/audit.ts` (scroll horizontal, elementos
+  fuera de pantalla, objetivos < 44 px con dedo, cosas solo con hover, campos < 16 px).
