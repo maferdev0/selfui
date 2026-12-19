@@ -42,7 +42,7 @@ const ENTRIES: Record<string, Record<string, unknown>> = {
   'escuela-rural-12': { titulo: 'Escuela rural n.º 12', lugar: 'Florida', anio: 2023, foto: '', destacada: true, descripcion: 'Aulas abiertas al monte.' },
   'vivienda-cooperativa': { titulo: 'Vivienda cooperativa Covimt', lugar: 'Montevideo', anio: 2017, foto: '', destacada: false, descripcion: '' },
 }
-const INDEX = `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>{{ site.name }}</title><link rel="stylesheet" href="/assets/site.css"></head>
+const INDEX = `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>{{ site.name }}</title><link rel="stylesheet" href="/assets/site.css"></head>
 <body class="bg-stone-100 text-stone-900">
   <header class="px-10 py-6 border-b border-stone-900">{{ site.name }}</header>
   <main class="px-10 py-12">

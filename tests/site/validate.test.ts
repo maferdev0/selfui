@@ -88,6 +88,35 @@ describe('finalizeManifest', () => {
     const { errors } = await fin(manifestOf({ 'index.html': 'x', '_partials/roto.html': '{% if %}', '_drafts/p.html': '{% if %}' }))
     expect(errors).toEqual([])
   })
+  it('documento completo sin viewport → error de la página; con viewport (en la página o en un parcial) → sin error', async () => {
+    const VP = '<meta name="viewport" content="width=device-width, initial-scale=1">'
+    const doc = (head: string) => `<!doctype html><html lang="es"><head><meta charset="utf-8">${head}<title>t</title></head><body>x</body></html>`
+    const bad = await fin(manifestOf({ 'index.html': doc(''), 'sobre/index.html': doc(VP) }))
+    expect(bad.errors).toHaveLength(1)
+    expect(bad.errors[0]).toMatch(/^index\.html: .*viewport.*width=device-width/)
+    // Viewport que llega desde un layout o un parcial: cuenta lo renderizado.
+    const fromPartial = await fin(
+      manifestOf({
+        '_partials/head.html': VP,
+        '_partials/base.html': `<!DOCTYPE html><html><head>${VP}</head><body>{% block body %}{% endblock %}</body></html>`,
+        'index.html': `<!doctype html><html><head>{% render 'head' %}</head><body>x</body></html>`,
+        'b.html': `{% layout 'base' %}{% block body %}b{% endblock %}`,
+      }),
+    )
+    expect(fromPartial.errors).toEqual([])
+    // Orden de atributos, comillas simples y sin comillas; content con espacios.
+    for (const meta of [`<meta content="initial-scale=1, width=device-width" name="viewport">`, `<meta name='viewport' content='width = device-width'>`, `<META NAME=viewport CONTENT=width=device-width>`]) {
+      expect((await fin(manifestOf({ 'index.html': doc(meta) }))).errors, meta).toEqual([])
+    }
+    // No vale: otro name, sin width=device-width, o dentro de un comentario.
+    for (const meta of [`<meta name="description" content="width=device-width">`, `<meta name="viewport" content="width=1024">`, `<!-- ${VP} -->`]) {
+      expect((await fin(manifestOf({ 'index.html': doc(meta) }))).errors, meta).toHaveLength(1)
+    }
+    // Un fragmento (sin <html> ni doctype) no es un documento: no se marca.
+    expect((await fin(manifestOf({ 'index.html': '<p>hola</p>', '404.html': '<main>no está</main>' }))).errors).toEqual([])
+    // Una página 404 que es documento también lo necesita.
+    expect((await fin(manifestOf({ 'index.html': doc(VP), '404.html': doc('') }))).errors[0]).toMatch(/^404\.html: /)
+  })
   it('JSON de colección inválido es aviso, no error', async () => {
     const res = await fin(
       manifestOf({ 'index.html': 'x', '_collections/n/schema.json': '{"label":"N","fields":[]}', '_collections/n/entries/a.json': '{' }),

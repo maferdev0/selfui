@@ -23,7 +23,7 @@ async function script(page: Page, steps: Step[]) {
 
 const page = (title: string, css: string, body: string) => ({
   path: 'index.html',
-  content: `<!doctype html><html lang="es"><head><meta charset="utf-8"><title>${title}</title><style>${css}</style></head><body>${body}</body></html>`,
+  content: `<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>${css}</style></head><body>${body}</body></html>`,
 })
 
 const EDITORIAL = page(
@@ -130,7 +130,7 @@ try {
   await p.getByRole('button', { name: 'Enviar' }).waitFor()
   await script(p, [
     { tool: 'read_file', input: { path: 'index.html' } },
-    { tool: 'write_file', input: { path: 'turnos.html', content: '<!doctype html><html lang="es"><title>Turnos</title><h1>Turnos</h1><p>Llamá al 2468 1357.</p></html>' } },
+    { tool: 'write_file', input: { path: 'turnos.html', content: '<!doctype html><html lang="es"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Turnos</title><h1>Turnos</h1><p>Llamá al 2468 1357.</p></html>' } },
     {
       text: 'Listo: sumé **/turnos** con el teléfono bien visible. El enlace de la portada ya apunta ahí:\n\n```html\n<a class="cta" href="/turnos">Pedí un turno: 2468 1357</a>\n```\n\n¿Agrego precios orientativos?',
     },

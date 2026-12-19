@@ -29,7 +29,7 @@ async function ok(method: string, path: string, body?: unknown): Promise<string>
 const script = (steps: FakeStep[]) => ok('POST', '/api/_test/fake-script', { steps })
 
 const SCHEMA = { label: 'Proyectos', fields: [{ name: 'titulo', type: 'text', required: true }, { name: 'anio', type: 'number' }, { name: 'cuerpo', type: 'richtext' }] }
-const INDEX = '<!doctype html><html lang="es"><title>Estudio</title><h1>Estudio</h1><ul>{% for p in collections.proyectos.entries %}<li>{{ p.titulo }}</li>{% endfor %}</ul></html>'
+const INDEX = '<!doctype html><html lang="es"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Estudio</title><h1>Estudio</h1><ul>{% for p in collections.proyectos.entries %}<li>{{ p.titulo }}</li>{% endfor %}</ul></html>'
 const FORM = { fields: [{ name: 'nombre', type: 'text', required: true }, { name: 'mensaje', type: 'textarea' }] }
 
 const nav = (name: string) => page.getByRole('navigation', { name: 'Secciones' }).getByRole('link', { name })

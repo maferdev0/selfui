@@ -40,7 +40,7 @@ const proposal = (title: string, heading: string) => ({
     title,
     rationale: `Porque el brief pide ${title.toLowerCase()}`,
     axes: { typography: `Tipo ${title}`, structure: 'Una columna', color: 'Tinta y papel', tone: 'Directo' },
-    files: [{ path: 'index.html', content: `<!doctype html><html lang="es"><title>${title}</title><h1>${heading}</h1></html>` }],
+    files: [{ path: 'index.html', content: `<!doctype html><html lang="es"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><h1>${heading}</h1></html>` }],
   },
 })
 

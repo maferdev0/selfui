@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { Liquid } from 'liquidjs'
 import { createPreviewToken } from '../../src/server/site/previewToken.js'
+import { hasViewport } from '../../src/server/site/validate.js'
 import { createApp, type Deps } from '../../src/server/app.js'
 import { loginAs, makeDeps } from '../helpers.js'
 import { commitSite } from './util.js'
@@ -22,7 +23,12 @@ describe('sitio público', () => {
   it('sin publicado sirve el placeholder con 200', async () => {
     const r = await pub('/')
     expect(r.status).toBe(200)
-    expect(await r.text()).toContain('en construcción')
+    const html = await r.text()
+    expect(html).toContain('en construcción')
+    // El placeholder también es responsivo: viewport, alto dinámico y sin anchos fijos.
+    expect(hasViewport(html)).toBe(true)
+    expect(html).toContain('100svh')
+    expect(html).not.toMatch(/width:\s*\d{3,}px/)
   })
   it('público sirve el publicado aunque el borrador sea otro', async () => {
     const a = await commitSite(deps.store, { 'index.html': 'publicado' })

@@ -42,7 +42,8 @@ export async function finalizeManifest(
   const ctx = renderContext(out, store, site, (w) => warnings.push(w))
   for (const path of Object.keys(out).filter(isPage).sort()) {
     try {
-      await renderTemplate(ctx, out, store, path, pageUrl(path))
+      const html = await renderTemplate(ctx, out, store, path, pageUrl(path))
+      if (!hasViewport(html)) errors.push(`${path}: ${NO_VIEWPORT}`)
     } catch (e) {
       errors.push(`${path}: ${message(e)}`)
     }
@@ -50,6 +51,37 @@ export async function finalizeManifest(
   const sorted: Manifest = {}
   for (const p of Object.keys(out).sort()) sorted[p] = out[p]!
   return { manifest: sorted, errors, warnings }
+}
+
+export const NO_VIEWPORT =
+  'falta <meta name="viewport" content="width=device-width, initial-scale=1"> en el <head>: sin eso la página no es responsiva (el teléfono la dibuja a 980 px y la achica)'
+
+/**
+ * Una página que es un documento completo (`<!doctype html>` o `<html>`) tiene que llevar un meta
+ * viewport con `width=device-width`. Se mira el HTML ya renderizado, así cuenta el que llega desde un
+ * layout o un parcial; un fragmento (sin doctype ni `<html>`) no es un documento y no se marca. Nada
+ * más se revisa del CSS: que el sitio sea responsivo de verdad depende de la regla del prompt.
+ */
+export function hasViewport(html: string): boolean {
+  const text = html.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+  if (!/<!doctype\s+html|<html[\s>]/i.test(text)) return true
+  for (const tag of text.match(/<meta\b[^>]*>/gi) ?? []) {
+    const attrs = attributes(tag)
+    if (attrs.get('name')?.toLowerCase() !== 'viewport') continue
+    const content = (attrs.get('content') ?? '').toLowerCase().replace(/\s+/g, '')
+    if (content.split(/[,;]/).includes('width=device-width')) return true
+  }
+  return false
+}
+
+/** Atributos de una etiqueta: `a="x"`, `a='x'` o `a=x`, con el nombre en minúsculas. */
+function attributes(tag: string): Map<string, string> {
+  const out = new Map<string, string>()
+  for (const m of tag.slice(5).matchAll(/([^\s"'=<>/]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+)))?/g)) {
+    const name = m[1]!.toLowerCase()
+    if (!out.has(name)) out.set(name, m[2] ?? m[3] ?? m[4] ?? '')
+  }
+  return out
 }
 
 function message(e: unknown): string {

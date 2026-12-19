@@ -38,7 +38,7 @@ const composer = () => page.getByRole('textbox', { name: 'Mensaje' })
 const transcript = () => page.getByRole('log', { name: /conversación/i })
 const tree = () => page.getByRole('tree', { name: 'Árbol de versiones' })
 
-const html = (heading: string) => `<!doctype html><html lang="es"><title>Taller</title><h1>${heading}</h1></html>`
+const html = (heading: string) => `<!doctype html><html lang="es"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Taller</title><h1>${heading}</h1></html>`
 
 /** Un turno de desarrollo que reescribe la portada y deja `summary` como resumen del nodo. */
 async function change(heading: string, summary: string) {
@@ -220,7 +220,7 @@ test('la vista previa carga una imagen de fondo y una fuente propia pedidas con 
     '.hero { width: 40px; height: 40px; background-image: url(/img/hero.png); }',
     'h1 { font-family: "Plex propia", monospace; }',
   ].join('\n')
-  const page_ = '<!doctype html><html lang="es"><head><title>Taller</title><link rel="stylesheet" href="/assets/site.css"></head><body><h1>Con fuente propia</h1><div class="hero"></div></body></html>'
+  const page_ = '<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Taller</title><link rel="stylesheet" href="/assets/site.css"></head><body><h1>Con fuente propia</h1><div class="hero"></div></body></html>'
   await script([
     { tool: 'use_attachment', input: { attachmentId: fontId, path: 'fonts/plex.woff2' } },
     { tool: 'use_attachment', input: { attachmentId: imageId, path: 'img/hero.png' } },

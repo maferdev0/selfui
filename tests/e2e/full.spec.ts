@@ -37,7 +37,7 @@ async function send(text: string) {
 
 const FORM = { successMessage: 'Gracias', fields: [{ name: 'nombre', type: 'text', required: true }, { name: 'mensaje', type: 'textarea' }] }
 const sitePage = (heading: string, body = '') =>
-  `<!doctype html><html lang="es"><head><title>Taller</title><link rel="stylesheet" href="/assets/site.css"></head><body><h1 class="text-2xl font-bold">${heading}</h1>${body}</body></html>`
+  `<!doctype html><html lang="es"><head><meta name="viewport" content="width=device-width, initial-scale=1"><title>Taller</title><link rel="stylesheet" href="/assets/site.css"></head><body><h1 class="text-2xl font-bold">${heading}</h1>${body}</body></html>`
 const CONTACT_FORM =
   '<form action="/_forms/contacto" method="post"><label>Nombre <input name="nombre"></label><label>Mensaje <textarea name="mensaje"></textarea></label><button>Enviar consulta</button></form>'
 
