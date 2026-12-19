@@ -685,6 +685,36 @@
     margin: var(--space-2) var(--space-5);
     grid-template-columns: auto 1fr auto;
   }
+  /* Errores del borrador: resumen, el primero en mono, qué hacer y dónde. */
+  .draft-errors-text {
+    display: grid;
+    gap: 2px;
+    min-width: 0;
+  }
+  .draft-errors-first {
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+    overflow-wrap: anywhere;
+    color: var(--ink-2);
+  }
+  .draft-errors-links a {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  @media (max-width: 640px) {
+    /* En el teléfono, el primer error en dos renglones como mucho: entero, en Versiones. */
+    .draft-errors-first {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+    }
+    .console-notice.draft-errors {
+      gap: var(--space-1) var(--space-3);
+      padding: var(--space-2) var(--space-3);
+      grid-template-columns: minmax(0, 1fr);
+    }
+  }
   .header-actions {
     display: flex;
     align-items: center;
@@ -809,6 +839,69 @@
     font-family: var(--font-mono);
     font-size: var(--text-meta);
     color: var(--accent);
+  }
+  /* Modelo, esfuerzo y acciones de la boleta del chat: a la vista en ancho; en angosto, tras un botón
+     que muestra el modelo actual (así la boleta es un renglón y no se desplaza a lo ancho). */
+  .ticket-more {
+    display: contents;
+  }
+  .ticket-more-toggle {
+    display: none;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+    min-height: var(--control-h-sm);
+    margin-left: auto;
+    padding: 0 var(--space-1);
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .ticket-more-model {
+    min-width: 0;
+    overflow: hidden;
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    text-decoration: underline;
+    text-decoration-color: var(--rule-strong);
+    text-underline-offset: 3px;
+  }
+  .ticket-more-toggle[aria-expanded='true'] .ticket-more-model {
+    text-decoration-color: var(--ink);
+  }
+  @media (max-width: 900px) {
+    .chat-screen .ticket {
+      flex-wrap: wrap;
+      column-gap: var(--space-3);
+    }
+    .ticket-more-toggle {
+      display: inline-flex;
+    }
+    .ticket-more:not([data-open]) {
+      display: none;
+    }
+    .ticket-more[data-open] {
+      display: flex;
+      flex: 1 1 100%;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2) var(--space-4);
+      padding-top: 6px;
+      border-top: var(--hairline) solid var(--rule);
+    }
+    .ticket-more .ticket-group {
+      flex: 1 1 100%;
+    }
+    .ticket-more .ticket-field {
+      flex: 1 1 100%;
+      min-width: 0;
+    }
+    .ticket-more .ticket-select {
+      flex: 1 1 0;
+      min-width: 0;
+      max-width: none;
+    }
   }
 
   /* Índice de etapas: vertical en el panel, en línea en la boleta. */
@@ -3038,13 +3131,41 @@
       display: inline-flex;
       flex: none;
     }
+    /* Poco alto arriba de la conversación: cada renglón de la cabecera mide lo que su control (44 px con
+       dedo), sin relleno vertical. */
+    .console-masthead {
+      padding-top: 0;
+      padding-bottom: 0;
+      row-gap: 0;
+    }
+    .chat-screen .ticket {
+      padding-top: 0;
+      padding-bottom: 0;
+      row-gap: 0;
+    }
+    .ticket-more[data-open] {
+      padding-bottom: 6px;
+    }
+    /* El botón del modelo ocupa lo que deja la etapa y recorta el nombre; el rótulo queda para lectores. */
+    .ticket-more-toggle {
+      flex: 1 1 0;
+      justify-content: flex-end;
+    }
+    .ticket-more-toggle .ticket-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
     /* Secciones en un menú que se abre bajo la cabecera, en dos columnas de renglones. */
     .console-masthead .console-nav {
       display: none;
       order: 8;
       flex-basis: calc(100% + 2 * var(--space-4));
       grid-template-columns: repeat(2, minmax(0, 1fr));
-      margin: var(--space-2) calc(-1 * var(--space-4)) calc(-1 * var(--space-2));
+      margin: 0 calc(-1 * var(--space-4));
       border-top: var(--hairline) solid var(--ink);
       overflow: visible;
     }
@@ -3066,9 +3187,8 @@
       order: 9;
       flex: 1 1 100%;
       justify-content: flex-start;
-      padding-top: var(--space-1);
       border-top: var(--hairline) solid var(--rule);
-      margin: var(--space-1) calc(-1 * var(--space-4)) 0;
+      margin: 0 calc(-1 * var(--space-4));
       padding-left: var(--space-4);
       padding-right: var(--space-4);
     }
@@ -3095,19 +3215,6 @@
       display: none;
     }
 
-    /* La boleta del chat (etapa, modelo, acciones) en un solo renglón que se desplaza a lo ancho. */
-    .chat-screen .ticket {
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      scrollbar-width: thin;
-      overscroll-behavior-x: contain;
-    }
-    .chat-screen .ticket > *,
-    .chat-screen .ticket .ticket-group,
-    .chat-screen .ticket .ticket-actions {
-      flex: none;
-      flex-wrap: nowrap;
-    }
     .ticket .slug-spacer {
       display: none;
     }
@@ -3207,6 +3314,10 @@
     .table.ledger-stack :is(th, td):not([data-label]) {
       display: block;
     }
+    /* Lo que hay en la celda va a la columna del valor (el rótulo es el ::before), aunque sean varios. */
+    .table.ledger-stack [data-label] > * {
+      grid-column: 2;
+    }
     .ledger-stack [data-label]::before {
       content: attr(data-label);
       padding-top: 2px;
@@ -3272,6 +3383,12 @@
   /* Dedo: objetivos de 44 × 44 (WCAG 2.5.5) y lo que en escritorio aparece con hover, siempre a la vista. */
   @media (pointer: coarse) {
     /* Los altos de control suben a 44 px en tokens.css. */
+    .draft-errors-links a {
+      display: inline-flex;
+      align-items: center;
+      min-height: 44px;
+      min-width: 44px;
+    }
     .btn {
       min-width: 44px;
     }

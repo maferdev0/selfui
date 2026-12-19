@@ -61,12 +61,23 @@ function useShowArchived(): [boolean, (v: boolean) => void] {
  * Pantalla de versiones: el árbol cronológico (tronco, ramas desplegadas y brotes) a la izquierda
  * y, a la derecha, la versión elegida en grande o la comparación de dos.
  */
-export function Versions({ versions, running, onPublish }: { versions: UseVersions; running: boolean; onPublish: (id: string) => void }) {
+export function Versions({
+  versions,
+  running,
+  onPublish,
+  initialSelected = null,
+}: {
+  versions: UseVersions
+  running: boolean
+  onPublish: (id: string) => void
+  /** Versión abierta al entrar (el aviso de errores del borrador lleva a la suya). */
+  initialSelected?: string | null
+}) {
   const t = useT()
   const { tree, byId } = versions
   const [expanded, toggle] = useExpanded()
   const [showArchived, setShowArchived] = useShowArchived()
-  const [selected, setSelected] = useState<string | null>(null)
+  const [selected, setSelected] = useState<string | null>(initialSelected)
   const [compareFrom, setCompareFrom] = useState<string | null>(null)
   const [compare, setCompare] = useState<[string, string] | null>(null)
   const [prunePreview, setPrunePreview] = useState<{ depth: number; count: number } | null>(null)
@@ -74,7 +85,7 @@ export function Versions({ versions, running, onPublish }: { versions: UseVersio
   const side = useRef<HTMLDivElement>(null)
   // Angosto: el árbol o la versión elegida, uno por vez. Al elegir, el foco va al panel; al cerrarlo, vuelve a la fila.
   const narrow = useMedia(NARROW)
-  const [focusSide, setFocusSide] = useState(0)
+  const [focusSide, setFocusSide] = useState(initialSelected && narrow ? 1 : 0)
   useEffect(() => {
     if (focusSide > 0) side.current?.querySelector<HTMLElement>('h2')?.focus()
   }, [focusSide])
@@ -166,7 +177,11 @@ export function Versions({ versions, running, onPublish }: { versions: UseVersio
               a={compare[0]}
               b={compare[1]}
               versions={versions}
-              onClose={() => setCompare(null)}
+              onClose={() => {
+                // Vuelve la ficha de la versión elegida: el foco, a su título (si no, se pierde en el body).
+                setCompare(null)
+                setFocusSide((n) => n + 1)
+              }}
             />
           ) : selected ? (
             <NodePanel

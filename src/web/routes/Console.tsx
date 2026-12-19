@@ -7,7 +7,7 @@ import { Slug } from '../ui/Sheet'
 import { HeaderActions } from '../chat/HeaderActions'
 import { useChat } from '../chat/useChat'
 import { BranchLimitDialog, PublishDialog } from '../versions/dialogs'
-import { errorKey, useVersions } from '../versions/useVersions'
+import { errorKey, shortId, useVersionDetail, useVersions, type UseVersions } from '../versions/useVersions'
 import { Chat } from './Chat'
 
 /** La pantalla de versiones (SVG, miniaturas) se baja la primera vez que se abre. */
@@ -51,6 +51,41 @@ function inTextField(el: Element | null): boolean {
 }
 
 /**
+ * El borrador tiene errores (p. ej. una página sin meta viewport): se dice en todas las pantallas,
+ * con el primero y cuántos son, por qué Publicar está apagado y dónde se arregla. Texto, no solo color.
+ */
+function DraftErrors({ versions, screen, onChat, onVersions }: { versions: UseVersions; screen: Screen; onChat: () => void; onVersions: () => void }) {
+  const t = useT()
+  const draft = versions.draft
+  const detail = useVersionDetail(draft?.hasErrors ? draft.id : null, versions.tree)
+  if (!draft?.hasErrors) return null
+  const errors = detail?.errors ?? []
+  return (
+    <div id="draft-errors" className="notice console-notice draft-errors" data-tone="error" role="status">
+      <span className="notice-mark">{t('versions.mark.errors')}</span>
+      <div className="draft-errors-text">
+        <p>{t('draft.errors.summary', { id: shortId(draft.id), n: errors.length || '…' })}</p>
+        {errors[0] ? <p className="draft-errors-first">{errors[0]}</p> : null}
+        <p className="draft-errors-links">
+          {t('draft.errors.fix')}{' '}
+          {screen !== 'chat' ? (
+            <>
+              <a href="/" onClick={(e) => (e.preventDefault(), onChat())}>
+                {t('draft.errors.chat')}
+              </a>{' '}
+              ·{' '}
+            </>
+          ) : null}
+          <a href="/versions" onClick={(e) => (e.preventDefault(), onVersions())}>
+            {t('draft.errors.versions')}
+          </a>
+        </p>
+      </div>
+    </div>
+  )
+}
+
+/**
  * La consola una vez adentro: cabecera con las secciones y deshacer/rehacer/publicar, la pantalla
  * elegida y el pie de imprenta. La conversación y el árbol viven acá, así un turno sigue al pasar
  * de una pantalla a otra y las dos ven el mismo borrador.
@@ -65,6 +100,8 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
   // Reintento de un cambio de contenido rechazado por el máximo de ramas (gana al del chat).
   const [contentRetry, setContentRetry] = useState<(() => Promise<void>) | null>(null)
   const openHistorySettings = useCallback(() => go('settings', HISTORY_ANCHOR), [go])
+  // Versión a mostrar abierta al entrar a Versiones (desde el aviso de errores del borrador).
+  const [versionsSelect, setVersionsSelect] = useState<string | null>(null)
   // En un teléfono las secciones van en un menú que se abre con un botón (en ancho, siempre a la vista).
   const [menuOpen, setMenuOpen] = useState(false)
   useEffect(() => setMenuOpen(false), [screen])
@@ -116,6 +153,7 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
     e.preventDefault()
     setMenuOpen(false)
+    setVersionsSelect(null)
     go(s)
   }
   const publishNode = publishId ? (versions.byId.get(publishId) ?? null) : null
@@ -178,6 +216,15 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
             </button>
           </div>
         ) : null}
+        <DraftErrors
+          versions={versions}
+          screen={screen}
+          onChat={() => go('chat')}
+          onVersions={() => {
+            setVersionsSelect(versions.draft?.id ?? null)
+            go('versions')
+          }}
+        />
       </div>
       {/* El chat queda montado (oculto) en las otras pantallas: no se pierde lo que se estaba escribiendo. */}
       <Chat chat={chat} onChooseBranch={() => setBranchDialog(true)} onOpenHistorySettings={openHistorySettings} hidden={screen !== 'chat'} />
@@ -191,6 +238,8 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
         >
           {screen === 'versions' ? (
             <Versions
+              key={versionsSelect ?? ''}
+              initialSelected={versionsSelect}
               versions={versions}
               running={chat.running}
               onPublish={(id) => {

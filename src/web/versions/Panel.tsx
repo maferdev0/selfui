@@ -1,27 +1,12 @@
-import { useEffect, useId, useState } from 'react'
-import { api } from '../api'
+import { useId, useState } from 'react'
 import { useLocale, useT } from '../i18n'
 import { Button } from '../ui/Button'
 import { ArchiveDialog } from './dialogs'
 import { archivePlan } from './layout'
 import { NodeStamps, ScaledFrame } from './NodeCard'
-import { ago, shortId, type UseVersions, type VersionDetail } from './useVersions'
+import { ago, shortId, useVersionDetail, type UseVersions } from './useVersions'
 
-/** Detalle de una versión (`GET /api/versions/:id`), recargado si cambia `reload`. */
-export function useVersionDetail(id: string | null, reload: unknown): VersionDetail | null {
-  const [detail, setDetail] = useState<VersionDetail | null>(null)
-  useEffect(() => {
-    if (!id) return
-    let live = true
-    api<VersionDetail>(`/api/versions/${encodeURIComponent(id)}`)
-      .then((d) => live && setDetail(d))
-      .catch(() => live && setDetail(null))
-    return () => {
-      live = false
-    }
-  }, [id, reload])
-  return detail && detail.id === id ? detail : null
-}
+export { useVersionDetail }
 
 /** Selector de página compartido por la vista grande y la comparación. */
 export function PageSelect({ pages, value, onChange }: { pages: string[]; value: string; onChange: (p: string) => void }) {

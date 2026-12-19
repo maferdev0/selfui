@@ -64,6 +64,13 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
   const narrow = useMedia(NARROW)
   const [view, setView] = useState<ChatView>('conversation')
   const [searchOpen, setSearchOpen] = useState(false)
+  // En un teléfono el modelo, el esfuerzo y las acciones de la boleta se despliegan con un botón.
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreShown = moreOpen || Boolean(models.error)
+  const pickModel = () => {
+    setMoreOpen(true)
+    requestAnimationFrame(() => modelSelect.current?.focus())
+  }
   const searchInput = useRef<HTMLInputElement>(null)
   const paneLabel = t(stage === 'brief' ? 'chat.view.brief' : stage === 'proposals' ? 'chat.view.proposals' : 'chat.view.preview')
   const tabs: { id: ChatView; label: string }[] = [
@@ -143,22 +150,29 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
       <div className="ticket">
         <StageIndex stage={stage} compact />
         <span className="slug-spacer" />
-        <ModelPicker ref={modelSelect} models={models} disabled={chat.running} />
-        <span className="ticket-actions">
-          {compactStatus === 'done' ? (
-            <span className="meta" role="status">
-              {t('chat.header.compacted')}
-            </span>
-          ) : null}
-          <Button variant="quiet" onClick={() => void compact()} disabled={chat.running} busy={compactStatus === 'busy'}>
-            {compactStatus === 'busy' ? t('chat.header.compacting') : t('chat.header.compact')}
-          </Button>
-          {stage === 'build' ? (
-            <Button variant="secondary" size="sm" onClick={() => void chat.redesign()} disabled={chat.running}>
-              {t('chat.header.redesign')}
+        <button type="button" className="ticket-more-toggle" aria-expanded={moreShown} aria-controls="chat-ticket-more" onClick={() => setMoreOpen(!moreShown)}>
+          <span className="ticket-label">{t('model.label')}</span>
+          <span className="ticket-more-model">{models.current ? models.labelOf(models.current) : '…'}</span>
+          <span aria-hidden="true">{moreShown ? '▴' : '▾'}</span>
+        </button>
+        <div id="chat-ticket-more" className="ticket-more" data-open={moreShown || undefined}>
+          <ModelPicker ref={modelSelect} models={models} disabled={chat.running} />
+          <span className="ticket-actions">
+            {compactStatus === 'done' ? (
+              <span className="meta" role="status">
+                {t('chat.header.compacted')}
+              </span>
+            ) : null}
+            <Button variant="quiet" onClick={() => void compact()} disabled={chat.running} busy={compactStatus === 'busy'}>
+              {compactStatus === 'busy' ? t('chat.header.compacting') : t('chat.header.compact')}
             </Button>
-          ) : null}
-        </span>
+            {stage === 'build' ? (
+              <Button variant="secondary" size="sm" onClick={() => void chat.redesign()} disabled={chat.running}>
+                {t('chat.header.redesign')}
+              </Button>
+            ) : null}
+          </span>
+        </div>
       </div>
       <div className="chat-switch">
         <div className="chat-tabs" role="tablist" aria-label={t('chat.view.label')}>
@@ -251,7 +265,7 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
               {t('chat.reconnecting')}
             </p>
           ) : null}
-          {chat.problem ? <ProblemNotice problem={chat.problem} chat={chat} models={models} onPickModel={() => modelSelect.current?.focus()} onChooseBranch={onChooseBranch} onOpenHistorySettings={onOpenHistorySettings} /> : null}
+          {chat.problem ? <ProblemNotice problem={chat.problem} chat={chat} models={models} onPickModel={pickModel} onChooseBranch={onChooseBranch} onOpenHistorySettings={onOpenHistorySettings} /> : null}
           <Composer
             ref={composer}
             running={chat.running}

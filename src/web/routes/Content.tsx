@@ -161,24 +161,24 @@ export function Content({ versions, running, onSaved, limits }: { versions: UseV
             </ul>
           ) : null}
           <div className="table-scroll">
-            <table className="table ledger ledger-stack">
-              <thead>
-                <tr>
-                  <th scope="col">{t('content.col.id')}</th>
+            <table className="table ledger ledger-stack" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">{t('content.col.id')}</th>
                   {collection.fields.slice(0, TABLE_FIELDS).map((f) => (
-                    <th key={f.name} scope="col">
+                    <th key={f.name} scope="col" role="columnheader">
                       {f.name}
                     </th>
                   ))}
-                  <th scope="col">
+                  <th scope="col" role="columnheader">
                     <span className="sr-only">{t('content.col.actions')}</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {editing === '' ? (
-                  <tr>
-                    <td colSpan={TABLE_FIELDS + 2} className="cell-editor">
+                  <tr role="row">
+                    <td role="cell" colSpan={TABLE_FIELDS + 2} className="cell-editor">
                       <EntryEditor
                         key={`${collection.name}:new`}
                         fields={collection.fields}
@@ -191,24 +191,24 @@ export function Content({ versions, running, onSaved, limits }: { versions: UseV
                   </tr>
                 ) : null}
                 {collection.entries.length === 0 && editing !== '' ? (
-                  <tr>
-                    <td colSpan={TABLE_FIELDS + 2} className="ledger-empty">
+                  <tr role="row">
+                    <td role="cell" colSpan={TABLE_FIELDS + 2} className="ledger-empty">
                       {t('content.noEntries')}
                     </td>
                   </tr>
                 ) : null}
                 {collection.entries.map((entry) => (
                   <Fragment key={entry.id}>
-                    <tr aria-current={editing === entry.id ? 'true' : undefined}>
-                      <th scope="row" className="mono" data-label={t('content.col.id')}>
+                    <tr role="row" aria-current={editing === entry.id ? 'true' : undefined}>
+                      <th scope="row" role="rowheader" className="mono" data-label={t('content.col.id')}>
                         {entry.id}
                       </th>
                       {collection.fields.slice(0, TABLE_FIELDS).map((f) => (
-                        <td key={f.name} className={f.type === 'text' ? '' : 'meta'} data-label={f.name}>
+                        <td role="cell" key={f.name} className={f.type === 'text' ? '' : 'meta'} data-label={f.name}>
                           {cellText(entry[f.name], t('content.yes'), t('content.no'))}
                         </td>
                       ))}
-                      <td className="ledger-actions">
+                      <td role="cell" className="ledger-actions">
                         <span className="inline-flex gap-4">
                           <Button variant="quiet" onClick={() => setEditing(editing === entry.id ? null : entry.id)} aria-expanded={editing === entry.id}>
                             {t('content.edit')}
@@ -222,8 +222,8 @@ export function Content({ versions, running, onSaved, limits }: { versions: UseV
                       </td>
                     </tr>
                     {editing === entry.id ? (
-                      <tr>
-                        <td colSpan={TABLE_FIELDS + 2} className="cell-editor">
+                      <tr role="row">
+                        <td role="cell" colSpan={TABLE_FIELDS + 2} className="cell-editor">
                           <EntryEditor
                             key={`${collection.name}:${entry.id}:${draftId}`}
                             fields={collection.fields}

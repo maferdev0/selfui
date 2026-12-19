@@ -44,8 +44,10 @@ export function HeaderActions({
           </span>
         </a>
       ) : null}
-      <Button variant="secondary" size="sm" onClick={onPublish} disabled={running || draft.hasErrors || isPublished} title={isPublished ? t('versions.publish.already') : draft.hasErrors ? t('versions.publish.errors') : undefined}>
-        {t('versions.publish')}
+      {/* Apagado, dice por qué con texto a la vista (un `title` no se ve en un teléfono): «Publicada», o
+          «Con errores» junto al aviso del borrador bajo la cabecera. */}
+      <Button variant="secondary" size="sm" onClick={onPublish} disabled={running || draft.hasErrors || isPublished} aria-describedby={draft.hasErrors ? 'draft-errors' : undefined}>
+        {isPublished ? t('versions.publish.done') : t('versions.publish')}
       </Button>
     </div>
   )

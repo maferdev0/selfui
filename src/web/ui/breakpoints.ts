@@ -7,11 +7,11 @@ import { useEffect, useState } from 'react'
  * - `PHONE` (≤ 640 px): teléfono. Cabecera en dos renglones, secciones en un menú, una sola columna.
  * - `NARROW` (≤ 900 px): teléfono o tableta en vertical. El chat pasa a pestañas (conversación o
  *   panel), Versiones muestra el árbol o la versión elegida, los índices se vuelven una tira.
- * - `COARSE`: puntero grueso (dedo). Objetivos de 44 × 44 y nada que dependa del hover.
+ * - `(pointer: coarse)` (solo en CSS): puntero grueso (dedo). Objetivos de 44 × 44 y nada que dependa
+ *   del hover.
  */
 export const PHONE = '(max-width: 640px)'
 export const NARROW = '(max-width: 900px)'
-export const COARSE = '(pointer: coarse)'
 
 /**
  * Si la media query se cumple ahora, y se actualiza al girar o cambiar el tamaño. Solo para atributos

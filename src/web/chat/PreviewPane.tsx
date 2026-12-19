@@ -67,19 +67,26 @@ export function DeviceChoice({ value, onChange, name }: { value: Device; onChang
   )
 }
 
+/** Dispositivo inicial de una vista previa: en un teléfono, móvil (lo que más se va a mirar ahí); si no, escritorio. */
+export const initialDevice = (): Device => (typeof matchMedia === 'function' && matchMedia(PHONE).matches ? 'mobile' : 'desktop')
+
 /**
  * El sitio en un iframe al ancho del dispositivo. Si el lugar es más angosto, se reduce a escala
  * (como una prueba achicada, con la escala anotada debajo) en vez de desbordar; nunca se agranda.
  */
-export function DeviceFrame({ device, src, title, frameKey, interactive = true }: { device: Device; src: string | undefined; title: string; frameKey: string; interactive?: boolean }) {
+export function DeviceFrame({ device, src, title, frameKey }: { device: Device; src: string | undefined; title: string; frameKey: string }) {
   const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ w: 0, h: 0 })
   useEffect(() => {
     const el = box.current
     if (!el) return
-    // Menos el filete del cuadro (1 px por lado), que va por fuera del iframe.
-    const ro = new ResizeObserver(() => setSize({ w: Math.max(0, el.clientWidth - 2), h: Math.max(0, el.clientHeight - 2) }))
+    // Menos el filete del cuadro (1 px por lado), que va por fuera del iframe. Oculto (la otra pestaña
+    // del chat, otra sección) mide 0: se guarda el último tamaño, así el iframe no se desmonta ni recarga.
+    const ro = new ResizeObserver(() => {
+      if (el.clientWidth === 0 || el.clientHeight === 0) return
+      setSize({ w: Math.max(0, el.clientWidth - 2), h: Math.max(0, el.clientHeight - 2) })
+    })
     ro.observe(el)
     return () => ro.disconnect()
   }, [])
@@ -96,7 +103,6 @@ export function DeviceFrame({ device, src, title, frameKey, interactive = true }
               key={frameKey}
               src={src}
               title={title}
-              tabIndex={interactive ? 0 : -1}
               style={{ width, height, transform: scale < 1 ? `scale(${scale})` : undefined }}
               {...PREVIEW_FRAME}
             />
@@ -118,8 +124,7 @@ export function PreviewPane({ draft, reloadKey }: { draft: DraftView | null; rel
   const t = useT()
   const pageId = useId()
   const [page, setPage] = useState('/')
-  // En un teléfono arranca en móvil (lo que más se va a mirar ahí); después, lo que se elija.
-  const [device, setDevice] = useState<Device>(() => (typeof matchMedia === 'function' && matchMedia(PHONE).matches ? 'mobile' : 'desktop'))
+  const [device, setDevice] = useState<Device>(initialDevice)
   const token = usePreviewToken('node', draft?.id ?? null)
   const pages = draft?.pages ?? []
   const current = pages.includes(page) ? page : (pages[0] ?? '/')

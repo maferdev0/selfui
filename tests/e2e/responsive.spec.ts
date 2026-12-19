@@ -246,6 +246,21 @@ test('la auditoría muerde: algo demasiado ancho dentro de una columna con scrol
   await ctx.close()
 })
 
+test('versiones en el teléfono: cerrar la comparación devuelve el foco al título de la versión', async ({ browser }) => {
+  const size = SIZES[1]
+  const [ctx, p] = await open(browser, size, true)
+  await p.goto(`${ADMIN}/versions`)
+  await firstNode(p).click()
+  await p.getByRole('button', { name: 'Comparar con…' }).click()
+  await p.getByRole('tree').locator('[role="treeitem"][aria-selected]').nth(1).click()
+  const region = p.getByRole('region', { name: /Comparación/ })
+  await expect(region).toBeVisible()
+  await region.getByRole('button', { name: 'Cerrar' }).click()
+  await expect(region).toBeHidden()
+  await expect(p.locator('.versions-side h2').first()).toBeFocused()
+  await ctx.close()
+})
+
 for (const size of SIZES.filter((s) => s.phone)) {
   test(`teléfono ${size.name}: la conversación va primero, se cambia a la vista previa y se ve el turno en curso desde las dos`, async ({ browser }) => {
     const [ctx, p] = await open(browser, size, true)
@@ -265,6 +280,16 @@ for (const size of SIZES.filter((s) => s.phone)) {
     await expect(composer(p)).toBeHidden()
     await chatTab(p, /Conversación/).click()
     await expect(composer(p)).toBeInViewport()
+    // Volver a la vista previa no la recarga (el iframe sigue montado mientras está oculto).
+    let loads = 0
+    p.on('framenavigated', (f) => {
+      if (f !== p.mainFrame()) loads++
+    })
+    await chatTab(p, /Vista previa/).click()
+    await expect(frame).toBeVisible()
+    await p.waitForTimeout(500)
+    await chatTab(p, /Conversación/).click()
+    expect(loads).toBe(0)
 
     // Enviar desde el teléfono; mientras corre, el estado se ve también desde la vista previa.
     await p.evaluate(async () => {
@@ -303,5 +328,62 @@ test('pasar de 1280 a 390 con un mensaje escrito y un adjunto no pierde nada', a
   await expect(composer(p)).toBeVisible()
   await expect(composer(p)).toHaveValue('Un mensaje a medio escribir')
   await expect(chip).toContainText('plano.txt')
+  await ctx.close()
+})
+
+test('un borrador con errores se avisa a la vista en todas las pantallas, con el motivo y dónde arreglarlo', async ({ browser }) => {
+  // Un sitio de antes de la regla del viewport: la página queda sin meta y el borrador, con errores.
+  await script([{ tool: 'write_file', input: { path: 'index.html', content: '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Viejo</title></head><body><h1>Viejo</h1></body></html>' } }, { text: 'Cambié la portada.' }])
+  await ok('POST', '/api/chat/send', { text: 'Cambiá la portada', attachmentIds: [] })
+  await expect
+    .poll(async () => {
+      const tree = JSON.parse(await ok('GET', '/api/versions')) as { nodes: { id: string; hasErrors: boolean }[]; draftId: string }
+      return tree.nodes.find((n) => n.id === tree.draftId)?.hasErrors
+    }, { timeout: 15_000 })
+    .toBe(true)
+  for (const size of [SIZES[1], SIZES[3]]) {
+    const [ctx, p] = await open(browser, size, true)
+    for (const path of ['/', '/content', '/settings']) {
+      await p.goto(`${ADMIN}${path}`)
+      const notice = p.locator('#draft-errors')
+      await expect(notice, `${path} @ ${size.name}`).toContainText('no se puede publicar')
+      await expect(notice).toContainText('index.html')
+      await expect(notice).toContainText('viewport')
+      await expect(notice).toContainText('Pedile al chat')
+      expect(await inViewport(p, notice)).toBeNull()
+      await expect(p.getByRole('button', { name: 'Publicar', exact: true })).toBeDisabled()
+      await expect(notice.getByRole('link', { name: 'Ir al chat' })).toHaveCount(path === '/' ? 0 : 1)
+      expect.soft(await audit(p, size), `${path} @ ${size.name}`).toEqual([])
+    }
+    await p.locator('#draft-errors').getByRole('link', { name: 'Ver en Versiones' }).click()
+    await expect(p).toHaveURL(`${ADMIN}/versions`)
+    await expect(p.locator('.vpanel-errors')).toContainText('viewport')
+    await expect(p.locator('.vpanel-errors')).toBeVisible()
+    await ctx.close()
+  }
+})
+
+test('los libros de registro apilados en el teléfono llevan roles de tabla explícitos y cada valor en su columna', async ({ browser }) => {
+  const size = SIZES[1]
+  const [ctx, p] = await open(browser, size, true)
+  for (const path of ['/content', '/submissions', '/settings']) {
+    await p.goto(`${ADMIN}${path}`)
+    await expect(p.locator('table.ledger-stack').first()).toBeVisible()
+    for (const table of await p.locator('table.ledger-stack').all()) {
+      // `display: block/grid` borra la semántica de tabla en WebKit; los roles explícitos la sostienen.
+      expect(await table.getAttribute('role'), path).toBe('table')
+      for (const [sel, role] of [['thead, tbody', 'rowgroup'], ['tr', 'row'], ['th[scope=col]', 'columnheader'], ['th[scope=row]', 'rowheader'], ['td', 'cell']] as const) {
+        await expect(table.locator(sel).and(p.locator(`:not([role="${role}"])`)), `${path} ${sel}`).toHaveCount(0)
+      }
+      // El rótulo a la izquierda, todo lo de la celda a la derecha (p. ej. nombre y ref de un modelo).
+      const misplaced = await table.evaluate((t) =>
+        [...t.querySelectorAll('[data-label] > *')].filter((el) => {
+          const cell = el.parentElement!.getBoundingClientRect()
+          return el.getBoundingClientRect().left < cell.left + 80 && el.getBoundingClientRect().width > 0
+        }).length,
+      )
+      expect(misplaced, path).toBe(0)
+    }
+  }
   await ctx.close()
 })

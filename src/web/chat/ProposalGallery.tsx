@@ -3,7 +3,7 @@ import { useT } from '../i18n'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/Field'
 import { Stamp } from '../ui/Stamp'
-import { DeviceChoice, DeviceFrame, PREVIEW_FRAME, usePreviewToken, type Device } from './PreviewPane'
+import { DeviceChoice, DeviceFrame, initialDevice, PREVIEW_FRAME, usePreviewToken, type Device } from './PreviewPane'
 import type { Proposal } from './types'
 import type { ProposalRound } from './useChat'
 
@@ -142,7 +142,7 @@ export function ProposalGallery({ rounds, running, onUse, onMore, onDiscard }: P
   const headingId = useId()
   const [note, setNote] = useState('')
   const [enlarged, setEnlarged] = useState<string | null>(null)
-  const [device, setDevice] = useState<Device>('desktop')
+  const [device, setDevice] = useState<Device>(initialDevice)
   const total = rounds.reduce((n, r) => n + r.proposals.length, 0)
   const ordered = [...rounds].sort((a, b) => b.round - a.round)
 

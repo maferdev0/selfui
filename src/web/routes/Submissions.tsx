@@ -151,41 +151,41 @@ export function Submissions() {
           </div>
           <p className="meta">{t('submissions.untrusted')}</p>
           <div className="table-scroll">
-            <table className="table ledger ledger-stack">
-              <thead>
-                <tr>
-                  <th scope="col">{t('submissions.col.date')}</th>
-                  <th scope="col">{t('submissions.col.state')}</th>
+            <table className="table ledger ledger-stack" role="table">
+              <thead role="rowgroup">
+                <tr role="row">
+                  <th scope="col" role="columnheader">{t('submissions.col.date')}</th>
+                  <th scope="col" role="columnheader">{t('submissions.col.state')}</th>
                   {columns.map((c) => (
-                    <th key={c} scope="col">
+                    <th key={c} scope="col" role="columnheader">
                       {c}
                     </th>
                   ))}
-                  <th scope="col">
+                  <th scope="col" role="columnheader">
                     <span className="sr-only">{t('content.col.actions')}</span>
                   </th>
                 </tr>
               </thead>
-              <tbody>
+              <tbody role="rowgroup">
                 {(data?.items ?? []).length === 0 ? (
-                  <tr>
-                    <td colSpan={columns.length + 3} className="ledger-empty">
+                  <tr role="row">
+                    <td role="cell" colSpan={columns.length + 3} className="ledger-empty">
                       {t('submissions.none')}
                     </td>
                   </tr>
                 ) : null}
                 {(data?.items ?? []).map((s) => (
-                  <tr key={s.id} data-read={s.read ? 'yes' : 'no'}>
-                    <th scope="row" className="mono" data-label={t('submissions.col.date')}>
+                  <tr role="row" key={s.id} data-read={s.read ? 'yes' : 'no'}>
+                    <th scope="row" role="rowheader" className="mono" data-label={t('submissions.col.date')}>
                       {new Date(s.createdAt).toLocaleString(locale)}
                     </th>
-                    <td data-label={t('submissions.col.state')}>{s.read ? <Stamp tone="muted">{t('submissions.read')}</Stamp> : <Stamp tone="draft">{t('submissions.new')}</Stamp>}</td>
+                    <td role="cell" data-label={t('submissions.col.state')}>{s.read ? <Stamp tone="muted">{t('submissions.read')}</Stamp> : <Stamp tone="draft">{t('submissions.new')}</Stamp>}</td>
                     {columns.map((c) => (
-                      <td key={c} className="ledger-text" data-label={c}>
+                      <td role="cell" key={c} className="ledger-text" data-label={c}>
                         {plain(s.data[c], yes, no)}
                       </td>
                     ))}
-                    <td className="ledger-actions">
+                    <td role="cell" className="ledger-actions">
                       <span className="inline-flex gap-4">
                         <Button variant="quiet" onClick={() => void setRead(s, !s.read)}>
                           {s.read ? t('submissions.markUnread') : t('submissions.markRead')}

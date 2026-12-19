@@ -170,3 +170,18 @@ const KNOWN_ERRORS = ['busy', 'has_errors', 'draft_branch', 'redo_path', 'nothin
 export const errorKey = (code: string): (typeof KNOWN_ERRORS)[number] | 'other' =>
   (KNOWN_ERRORS as readonly string[]).includes(code) ? (code as (typeof KNOWN_ERRORS)[number]) : 'other'
 
+/** Detalle de una versión (`GET /api/versions/:id`), recargado si cambia `reload`. */
+export function useVersionDetail(id: string | null, reload: unknown): VersionDetail | null {
+  const [detail, setDetail] = useState<VersionDetail | null>(null)
+  useEffect(() => {
+    if (!id) return
+    let live = true
+    api<VersionDetail>(`/api/versions/${encodeURIComponent(id)}`)
+      .then((d) => live && setDetail(d))
+      .catch(() => live && setDetail(null))
+    return () => {
+      live = false
+    }
+  }, [id, reload])
+  return detail && detail.id === id ? detail : null
+}

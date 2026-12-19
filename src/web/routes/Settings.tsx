@@ -259,48 +259,48 @@ function ModelsSection({ settings, patch }: { settings: SettingsView; patch: Pat
         </Notice>
       ) : null}
       <div className="table-scroll">
-        <table className="table ledger ledger-stack">
-          <thead>
-            <tr>
-              <th scope="col">{t('settings.col.model')}</th>
-              <th scope="col">{t('settings.col.caps')}</th>
-              <th scope="col">{t('setup.col.status')}</th>
-              <th scope="col">
+        <table className="table ledger ledger-stack" role="table">
+          <thead role="rowgroup">
+            <tr role="row">
+              <th scope="col" role="columnheader">{t('settings.col.model')}</th>
+              <th scope="col" role="columnheader">{t('settings.col.caps')}</th>
+              <th scope="col" role="columnheader">{t('setup.col.status')}</th>
+              <th scope="col" role="columnheader">
                 <span className="sr-only">{t('content.col.actions')}</span>
               </th>
             </tr>
           </thead>
-          <tbody>
+          <tbody role="rowgroup">
             {models === null ? (
-              <tr>
-                <td colSpan={4} className="ledger-empty">
+              <tr role="row">
+                <td role="cell" colSpan={4} className="ledger-empty">
                   {t('setup.model.loading')}
                 </td>
               </tr>
             ) : models.length === 0 ? (
-              <tr>
-                <td colSpan={4} className="ledger-empty">
+              <tr role="row">
+                <td role="cell" colSpan={4} className="ledger-empty">
                   {t('setup.model.none')}
                 </td>
               </tr>
             ) : null}
             {(models ?? []).map((m) => (
               <Fragment key={m.ref}>
-                <tr>
-                  <th scope="row" data-label={t('settings.col.model')}>
+                <tr role="row">
+                  <th scope="row" role="rowheader" data-label={t('settings.col.model')}>
                     <span className="block">{m.label}</span>
                     <span className="meta">{m.ref}</span>
                   </th>
-                  <td className="meta" data-label={t('settings.col.caps')}>
+                  <td role="cell" className="meta" data-label={t('settings.col.caps')}>
                     {capsText(m.caps, t)}
                   </td>
-                  <td data-label={t('setup.col.status')}>
+                  <td role="cell" data-label={t('setup.col.status')}>
                     <span className="inline-flex flex-wrap gap-2">
                       {m.hidden ? <Stamp tone="muted">{t('settings.hidden')}</Stamp> : <Stamp tone="ok">{t('settings.visible')}</Stamp>}
                       {settings.modelOverrides[m.ref] ? <Stamp tone="draft">{t('settings.corrected')}</Stamp> : null}
                     </span>
                   </td>
-                  <td className="ledger-actions">
+                  <td role="cell" className="ledger-actions">
                     <span className="inline-flex gap-4">
                       <Button variant="quiet" onClick={() => void setHidden(m.ref, !m.hidden)}>
                         {m.hidden ? t('settings.show') : t('settings.hide')}
@@ -314,8 +314,8 @@ function ModelsSection({ settings, patch }: { settings: SettingsView; patch: Pat
                   </td>
                 </tr>
                 {editing === m.ref ? (
-                  <tr>
-                    <td colSpan={4} className="cell-editor">
+                  <tr role="row">
+                    <td role="cell" colSpan={4} className="cell-editor">
                       <CapsEditor
                         model={m}
                         hasOverride={Boolean(settings.modelOverrides[m.ref])}
