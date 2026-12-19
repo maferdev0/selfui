@@ -35,6 +35,7 @@ const text = (events: ChatEvent[]) =>
     .filter((e): e is Extract<ChatEvent, { type: 'text-delta' }> => e.type === 'text-delta')
     .map((e) => e.text)
     .join('')
+const lastAssistant = () => engine.messages.active().filter((m) => m.role === 'assistant').at(-1)!
 const promptOf = (i: number) => JSON.stringify(fake.calls[i]!.prompt)
 /** Prompt de la última llamada del turno (la del resumen no lleva herramientas). */
 const lastPrompt = () => {
@@ -178,7 +179,7 @@ describe('turnos de desarrollo', () => {
     expect(deps.store.tree().nodes.map((n) => n.id)).toEqual([base.id])
     expect(deps.store.draft()!.id).toBe(base.id)
     expect(deps.store.getBlob(deps.store.draft()!.manifest['index.html']!).toString()).toBe('<p>base</p>')
-    const msg = engine.messages.active().at(-1)!
+    const msg = lastAssistant()
     expect(msg).toMatchObject({ role: 'assistant', status: 'error', nodeId: null })
     expect(msg.parts).toContainEqual({ type: 'text', text: 'Sigo ' })
     expect(engine.running).toBeNull()
@@ -196,7 +197,7 @@ describe('turnos de desarrollo', () => {
     }
     expect(events.at(-1)).toMatchObject({ type: 'error', code: 'aborted' })
     expect(deps.store.tree().nodes).toEqual([])
-    expect(engine.messages.active().at(-1)).toMatchObject({ status: 'aborted', nodeId: null })
+    expect(lastAssistant()).toMatchObject({ status: 'aborted', nodeId: null })
     expect(engine.running).toBeNull()
     expect(activeStagings()).toEqual([])
     expect(engine.stop()).toBe(false)
@@ -355,7 +356,7 @@ describe('regenerar, editar y notas de sistema', () => {
     const events = await collect(engine.send({ text: 'otra rama', attachmentIds: [] }))
     expect(events.at(-1)).toMatchObject({ type: 'error', code: 'branch_limit' })
     expect(deps.store.tree().nodes).toHaveLength(2)
-    expect(engine.messages.active().at(-1)).toMatchObject({ status: 'error', nodeId: null })
+    expect(lastAssistant()).toMatchObject({ status: 'error', nodeId: null })
     expect(activeStagings()).toEqual([])
   })
 
@@ -400,5 +401,113 @@ describe('buildSystemPrompt', () => {
     const en = buildSystemPrompt({ ...base, styleGuide: null, locale: 'en' })
     expect(en).toMatch(/first action is `save_style_guide`/)
     expect(en).toMatch(/escapes output by default/)
+  })
+})
+
+describe('ronda de correcciones', () => {
+  const systemTexts = () => engine.messages.active().filter((m) => m.role === 'system').map((m) => JSON.stringify(m.parts))
+
+  it('cambios descartados por un error: el turno siguiente recibe la corrección', async () => {
+    toBuild()
+    fake.script([{ tool: 'write_file', input: { path: 'index.html', content: '<p>x</p>' } }, { text: 'Sigo ' }, { error: 'proveedor caído' }])
+    await collect(engine.send({ text: 'Hacé la portada', attachmentIds: [] }))
+    fake.script([{ text: 'ok' }])
+    await collect(engine.send({ text: '¿y?', attachmentIds: [] }))
+    expect(lastPrompt()).toContain('El turno anterior se interrumpió; sus cambios no se guardaron: index.html')
+  })
+
+  it('cambios descartados por detener: también se avisa', async () => {
+    toBuild()
+    fake.script([{ tool: 'write_file', input: { path: 'a.html', content: 'a' } }, { text: 'una respuesta larga con muchas palabras para cortarla' }])
+    for await (const e of engine.send({ text: 'Hacelo', attachmentIds: [] })) if (e.type === 'text-delta') engine.stop()
+    expect(systemTexts().some((t) => t.includes('sus cambios no se guardaron: a.html'))).toBe(true)
+  })
+
+  it('regenerar un nodo cuyo padre fue podado → invalid_target y no cambia nada', async () => {
+    toBuild()
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B')
+    const m2 = engine.messages.active().at(-1)!
+    await buildTurn({ 'c.html': 'c' }, 'C')
+    const n3 = deps.store.draft()!
+    deps.store.removeNodes([n1.id])
+    expect(deps.store.get(m2.nodeId!)!.parentPruned).toBe(true)
+    const before = engine.messages.active().length
+    expect(() => engine.regenerate(m2.id)).toThrow(expect.objectContaining({ code: 'invalid_target' }))
+    expect(engine.messages.active()).toHaveLength(before)
+    expect(engine.messages.get(m2.id)!.superseded).toBe(false)
+    expect(deps.store.draft()!.id).toBe(n3.id)
+    expect(engine.running).toBeNull()
+  })
+
+  it('borrador movido durante el turno: el resultado queda como rama desde la base y se avisa', async () => {
+    toBuild()
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B')
+    const n2 = deps.store.draft()!
+    fake.script([{ tool: 'write_file', input: { path: 'c.html', content: 'c' } }, { text: 'Listo.' }])
+    fake.script([{ text: 'C' }])
+    let node: Extract<ChatEvent, { type: 'node' }>['node'] | null = null
+    for await (const e of engine.send({ text: 'agregá c', attachmentIds: [] })) {
+      if (e.type === 'tool-end') {
+        expect(engine.isRunning()).toBe(true)
+        deps.store.goto(n1.id)
+      }
+      if (e.type === 'node') node = e.node
+    }
+    expect(engine.isRunning()).toBe(false)
+    expect(node!.parentId).toBe(n2.id)
+    expect(deps.store.draft()!.id).toBe(n1.id)
+    expect(systemTexts().some((t) => t.includes(`se guardó como una rama desde el nodo ${n2.id}`))).toBe(true)
+    fake.script([{ text: 'ok' }])
+    await collect(engine.send({ text: 'seguimos', attachmentIds: [] }))
+    expect(lastPrompt()).toContain(`se guardó como una rama desde el nodo ${n2.id}`)
+    expect(lastPrompt()).not.toContain('El borrador ahora está')
+  })
+
+  it('tras regenerar no aparece una nota de movimiento con un nodo viejo', async () => {
+    toBuild()
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B')
+    await buildTurn({ 'c.html': 'c' }, 'C')
+    const m3 = engine.messages.active().at(-1)!
+    deps.store.goto(n1.id)
+    fake.script([{ text: 'Otra.' }])
+    await collect(engine.regenerate(m3.id))
+    expect(lastPrompt()).not.toContain('El borrador ahora está')
+  })
+
+  it('la nota de errores de una misma versión no se repite en turnos seguidos', async () => {
+    toBuild()
+    await buildTurn({ 'index.html': '{% if %}roto' }, 'Rota')
+    for (const t of ['uno', 'dos']) {
+      fake.script([{ text: 'ok' }])
+      await collect(engine.send({ text: t, attachmentIds: [] }))
+    }
+    expect(systemTexts().filter((t) => t.includes('tiene errores'))).toHaveLength(1)
+  })
+
+  it('un turno hace como máximo 40 llamadas al modelo', async () => {
+    const steps = Array.from({ length: 50 }, () => [{ tool: 'list_files', input: {} }, { text: '.' }]).flat()
+    fake.script(steps)
+    const events = await collect(engine.send({ text: 'listá', attachmentIds: [] }))
+    expect(fake.calls).toHaveLength(40)
+    expect(events.at(-1)!.type).toBe('done')
+  })
+
+  it('save_brief y save_style_guide persisten aunque el turno se detenga (a propósito)', async () => {
+    const brief = { audience: 'Familias que buscan colegio', goal: 'Que agenden una visita', references: [], tone: 'cercano' }
+    fake.script([{ tool: 'save_brief', input: brief }, { text: 'una respuesta larga con muchas palabras para cortarla' }])
+    for await (const e of engine.send({ text: 'listo', attachmentIds: [] })) if (e.type === 'text-delta') engine.stop()
+    expect(engine.messages.active().at(-1)!.status).toBe('aborted')
+    expect(engine.conversation.state()).toMatchObject({ stage: 'brief', brief, briefConfirmed: false })
+
+    engine.conversation.setStage('build')
+    fake.script([{ tool: 'save_style_guide', input: { markdown: '# Manual' } }, { text: 'una respuesta larga con muchas palabras para cortarla' }])
+    for await (const e of engine.send({ text: 'seguí', attachmentIds: [] })) if (e.type === 'text-delta') engine.stop()
+    expect(engine.conversation.state().styleGuide).toBe('# Manual')
   })
 })
