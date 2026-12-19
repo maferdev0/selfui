@@ -13,8 +13,17 @@ it('en producción exige SITE_HOST', () => {
 })
 it('respeta ADMIN_HOST, PORT, DATA_DIR y SELFUI_SECRET', () => {
   const c = loadConfig({ SITE_HOST: 'A.com', ADMIN_HOST: 'Panel.A.com', PORT: '8080', DATA_DIR: '/data', SELFUI_SECRET: 's', NODE_ENV: 'production' })
-  expect(c).toEqual({ siteHost: 'a.com', adminHost: 'panel.a.com', dataDir: '/data', port: 8080, secret: 's', production: true })
+  expect(c).toEqual({ siteHost: 'a.com', adminHost: 'panel.a.com', dataDir: '/data', port: 8080, secret: 's', production: true, trustProxyHops: 1 })
 })
 it('rechaza un PORT inválido', () => {
   expect(() => loadConfig({ PORT: 'abc' })).toThrow(/PORT/)
+})
+it('TRUST_PROXY_HOPS: por defecto 1, acepta de 0 a 5', () => {
+  expect(loadConfig({}).trustProxyHops).toBe(1)
+  expect(loadConfig({ TRUST_PROXY_HOPS: '0' }).trustProxyHops).toBe(0)
+  expect(loadConfig({ TRUST_PROXY_HOPS: ' 5 ' }).trustProxyHops).toBe(5)
+  expect(loadConfig({ TRUST_PROXY_HOPS: '' }).trustProxyHops).toBe(1)
+})
+it('rechaza un TRUST_PROXY_HOPS inválido', () => {
+  for (const v of ['6', '-1', '1.5', 'abc']) expect(() => loadConfig({ TRUST_PROXY_HOPS: v })).toThrow(/TRUST_PROXY_HOPS/)
 })

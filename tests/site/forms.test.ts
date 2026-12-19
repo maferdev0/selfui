@@ -152,6 +152,11 @@ describe('límites y errores', () => {
     expect(r.status).toBe(404)
     expect(rows()).toHaveLength(0)
   })
+  it('el límite de envíos usa la IP que agrega el proxy: rotar la de la izquierda no da cupo nuevo', async () => {
+    for (let i = 0; i < 5; i++) expect((await post('contact', good, { ip: `6.6.6.${i}, 4.4.4.4` })).status).toBe(200)
+    expect((await post('contact', good, { ip: '6.6.6.99, 4.4.4.4' })).status).toBe(429)
+    expect((await post('contact', good, { ip: '4.4.4.4, 4.4.4.5' })).status).toBe(200)
+  })
   it('tope de envíos: borra primero los leídos más viejos, si no los más viejos', async () => {
     const small = formsPublicApp(deps, { maxRows: 3 })
     const send = (ip: string) => small.request('/_forms/contact', { method: 'POST', headers: { host: 'mafer.dev', 'x-forwarded-for': ip, 'content-type': 'application/json' }, body: JSON.stringify({ name: ip, email: 'a@b.co' }) })

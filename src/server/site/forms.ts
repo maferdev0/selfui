@@ -112,7 +112,7 @@ export function formsPublicApp(deps: Deps, opts: { maxRows?: number } = {}): Hon
     const fail = (status: 400 | 413 | 429, error: string, headers: Record<string, string> = {}) =>
       wantsHtml ? c.redirect(`${backPath(c)}?error=1`, 303) : c.json({ ok: false, error }, status, headers)
 
-    const ip = clientIp(c)
+    const ip = clientIp(c, deps.config.trustProxyHops)
     if (!limiter.hit(ip)) return fail(429, 'too many requests', { 'Retry-After': '600' })
 
     const read = await readBody(c)

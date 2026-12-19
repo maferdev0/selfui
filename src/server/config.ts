@@ -5,6 +5,8 @@ export interface Config {
   port: number
   secret: string | null
   production: boolean
+  /** Proxies de confianza delante del proceso: cuántas entradas de `X-Forwarded-For` contar desde la derecha. */
+  trustProxyHops: number
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -15,6 +17,9 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const adminHost = (env.ADMIN_HOST?.trim() || `admin.${siteHost}`).toLowerCase()
   const port = env.PORT ? Number(env.PORT) : 3000
   if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`PORT inválido: ${env.PORT}`)
+  const rawHops = env.TRUST_PROXY_HOPS?.trim() || '1'
+  const trustProxyHops = Number(rawHops)
+  if (!/^\d$/.test(rawHops) || trustProxyHops > 5) throw new Error(`TRUST_PROXY_HOPS inválido (0 a 5): ${env.TRUST_PROXY_HOPS}`)
   return {
     siteHost,
     adminHost,
@@ -22,5 +27,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     port,
     secret: env.SELFUI_SECRET?.trim() || null,
     production,
+    trustProxyHops,
   }
 }

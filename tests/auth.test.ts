@@ -42,9 +42,9 @@ describe('instalación', () => {
     }
     expect((await post('/api/auth/install', { token: 'MALA', username: 'a', password: 'una-clave-larga' })).status).toBe(429)
   })
-  it('el límite es por IP (X-Forwarded-For)', async () => {
+  it('el límite es por IP: la que agrega el proxy, a la derecha de X-Forwarded-For', async () => {
     ensureInstallToken(deps.db)
-    for (let i = 0; i < 5; i++) await post('/api/auth/install', { token: 'MALA', username: 'a', password: 'una-clave-larga' }, { 'x-forwarded-for': '1.1.1.1, 10.0.0.1' })
+    for (let i = 0; i < 5; i++) await post('/api/auth/install', { token: 'MALA', username: 'a', password: 'una-clave-larga' }, { 'x-forwarded-for': '10.0.0.1, 1.1.1.1' })
     const blocked = await post('/api/auth/install', { token: 'MALA', username: 'a', password: 'una-clave-larga' }, { 'x-forwarded-for': '1.1.1.1' })
     expect(blocked.status).toBe(429)
     const other = await post('/api/auth/install', { token: 'MALA', username: 'a', password: 'una-clave-larga' }, { 'x-forwarded-for': '2.2.2.2' })
@@ -177,5 +177,39 @@ describe('el login exitoso reinicia el límite de la IP', () => {
     expect((await post('/api/auth/login', { username: 'tester', password: 'una-clave-larga-123' })).status).toBe(200)
     for (let i = 0; i < 5; i++) expect((await post('/api/auth/login', bad)).status).toBe(401)
     expect((await post('/api/auth/login', bad)).status).toBe(429)
+  })
+})
+
+describe('IP del cliente detrás del proxy (TRUST_PROXY_HOPS)', () => {
+  const bad = { username: 'nadie', password: 'cualquiera-123' }
+  /** Pedido como lo entrega Node: con el socket en `env.incoming`. */
+  const fromSocket = (a: ReturnType<typeof createApp>, remoteAddress: string, xff?: string) =>
+    a.request(
+      '/api/auth/login',
+      { method: 'POST', headers: { host: ADMIN, 'content-type': 'application/json', ...(xff ? { 'x-forwarded-for': xff } : {}) }, body: JSON.stringify(bad) },
+      { incoming: { socket: { remoteAddress } } },
+    )
+
+  it('rotar el valor de la izquierda (lo escribe el cliente) no da un cupo nuevo', async () => {
+    for (let i = 0; i < 5; i++) expect((await fromSocket(app, '172.18.0.2', `6.6.6.${i}, 1.1.1.1`)).status).toBe(401)
+    expect((await fromSocket(app, '172.18.0.2', '6.6.6.99, 1.1.1.1')).status).toBe(429)
+    expect((await fromSocket(app, '172.18.0.2', '1.1.1.1, 2.2.2.2')).status).toBe(401)
+  })
+  it('con dos saltos toma el segundo desde la derecha', async () => {
+    const two = createApp({ ...deps, config: { ...deps.config, trustProxyHops: 2 } })
+    for (let i = 0; i < 5; i++) expect((await fromSocket(two, '172.18.0.2', `6.6.6.${i}, 1.1.1.1, 203.0.113.9`)).status).toBe(401)
+    expect((await fromSocket(two, '172.18.0.2', '7.7.7.7, 1.1.1.1, 203.0.113.10')).status).toBe(429)
+  })
+  it('sin cabecera, o más corta que los saltos, usa la dirección del socket', async () => {
+    const two = createApp({ ...deps, config: { ...deps.config, trustProxyHops: 2 } })
+    for (let i = 0; i < 5; i++) expect((await fromSocket(two, '5.5.5.5', i % 2 ? undefined : `9.9.9.${i}`)).status).toBe(401)
+    expect((await fromSocket(two, '5.5.5.5')).status).toBe(429)
+    expect((await fromSocket(two, '5.5.5.6', '9.9.9.9')).status).toBe(401)
+  })
+  it('con 0 saltos ignora X-Forwarded-For y usa el socket', async () => {
+    const direct = createApp({ ...deps, config: { ...deps.config, trustProxyHops: 0 } })
+    for (let i = 0; i < 5; i++) expect((await fromSocket(direct, '5.5.5.5', `1.1.1.${i}`)).status).toBe(401)
+    expect((await fromSocket(direct, '5.5.5.5', '2.2.2.2')).status).toBe(429)
+    expect((await fromSocket(direct, '5.5.5.6', '1.1.1.0')).status).toBe(401)
   })
 })

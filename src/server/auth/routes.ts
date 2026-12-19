@@ -30,9 +30,18 @@ const passwordBody = z.object({ current: z.string().max(1024), next: newPassword
 const installBody = credentials.extend({ token: z.string().min(1).max(256) })
 const loginBody = z.object({ username: z.string().max(64), password: z.string().max(1024) })
 
-export function clientIp(c: Context): string {
-  const fwd = c.req.header('x-forwarded-for')?.split(',')[0]?.trim()
-  if (fwd) return fwd
+/**
+ * IP del cliente para los límites de intentos. `X-Forwarded-For` lo arma cada proxy agregando a la
+ * derecha la dirección de quien le habló; lo de la izquierda lo puede escribir cualquiera. Con
+ * `hops` proxies de confianza delante, la IP real es la entrada `hops` contando desde la derecha.
+ * Con 0, o si la cabecera falta o es más corta, vale la dirección del socket.
+ */
+export function clientIp(c: Context, hops: number): string {
+  if (hops > 0) {
+    const entries = (c.req.header('x-forwarded-for') ?? '').split(',').map((s) => s.trim())
+    const ip = entries.length >= hops ? entries[entries.length - hops] : undefined
+    if (ip) return ip
+  }
   try {
     return getConnInfo(c).remote.address ?? 'unknown'
   } catch {
@@ -96,7 +105,7 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
   )
 
   routes.post('/api/auth/install', async (c) => {
-    if (!limiter.hit(`install:${clientIp(c)}`)) return c.json({ error: 'too many attempts' }, 429)
+    if (!limiter.hit(`install:${clientIp(c, config.trustProxyHops)}`)) return c.json({ error: 'too many attempts' }, 429)
     if (hasUser(db)) return c.json({ error: 'already installed' }, 409)
     const body = installBody.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: 'invalid input' }, 400)
@@ -111,13 +120,13 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
       return Number(r.lastInsertRowid)
     })()
     if (userId === null) return c.json({ error: 'already installed' }, 409)
-    limiter.reset(`install:${clientIp(c)}`)
+    limiter.reset(`install:${clientIp(c, config.trustProxyHops)}`)
     startSession(c, userId)
     return c.json({ ok: true })
   })
 
   routes.post('/api/auth/login', async (c) => {
-    if (!limiter.hit(`login:${clientIp(c)}`)) return c.json({ error: 'too many attempts' }, 429)
+    if (!limiter.hit(`login:${clientIp(c, config.trustProxyHops)}`)) return c.json({ error: 'too many attempts' }, 429)
     const body = loginBody.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: 'invalid input' }, 400)
     const row = db
@@ -126,7 +135,7 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
     dummyHash ??= hash('selfui-dummy-password')
     const ok = await verify(row?.passwordHash ?? (await dummyHash), body.data.password).catch(() => false)
     if (!row || !ok) return c.json({ error: 'invalid credentials' }, 401)
-    limiter.reset(`login:${clientIp(c)}`)
+    limiter.reset(`login:${clientIp(c, config.trustProxyHops)}`)
     startSession(c, row.id)
     return c.json({ ok: true })
   })
