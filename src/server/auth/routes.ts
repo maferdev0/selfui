@@ -150,12 +150,13 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
 
   /**
    * Cambio de contraseña: cada intento cuenta en el limitador, por usuario (como el acceso, pero sin
-   * depender de la IP que declara el cliente); con la actual
+   * depender de la IP del cliente); con la actual
    * correcta guarda la nueva y cierra todas las demás sesiones, no la de este pedido.
    */
   routes.post('/api/account/password', requireSession(deps), async (c) => {
-    // Por usuario, no por IP: `X-Forwarded-For` lo elige el cliente, y con una cookie robada
-    // rotarlo daría intentos sin límite contra la contraseña actual.
+    // Por usuario, no por IP: con una cookie robada, quien cambia de IP (o, si hay un proxy que
+    // confía en la parte de `X-Forwarded-For` que escribe el cliente, quien la rota) tendría
+    // intentos sin límite contra la contraseña actual.
     const user = c.get('user')
     const key = `password:${user.id}`
     if (!limiter.hit(key)) return c.json({ error: 'too many attempts' }, 429)

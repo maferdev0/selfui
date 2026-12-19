@@ -206,6 +206,11 @@ describe('IP del cliente detrás del proxy (TRUST_PROXY_HOPS)', () => {
     expect((await fromSocket(two, '5.5.5.5')).status).toBe(429)
     expect((await fromSocket(two, '5.5.5.6', '9.9.9.9')).status).toBe(401)
   })
+  it('si la entrada elegida está vacía (`a, `), usa el socket', async () => {
+    for (let i = 0; i < 5; i++) expect((await fromSocket(app, '5.5.5.5', `${i}.1.1.1, `)).status).toBe(401)
+    expect((await fromSocket(app, '5.5.5.5')).status).toBe(429)
+    expect((await fromSocket(app, '5.5.5.6', '0.1.1.1, ')).status).toBe(401)
+  })
   it('con 0 saltos ignora X-Forwarded-For y usa el socket', async () => {
     const direct = createApp({ ...deps, config: { ...deps.config, trustProxyHops: 0 } })
     for (let i = 0; i < 5; i++) expect((await fromSocket(direct, '5.5.5.5', `1.1.1.${i}`)).status).toBe(401)
