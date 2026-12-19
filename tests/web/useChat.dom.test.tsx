@@ -107,6 +107,25 @@ describe('useChat: volver a engancharse tras cortes de red', () => {
     await vi.waitFor(() => expect(chat.current.problem).toEqual({ kind: 'reconnect_failed' }), { timeout: 3000 })
     expect(streams).toBe(4)
   })
+
+  it('un enganche con eventos devuelve el presupuesto entero: tantos intentos como al principio', async () => {
+    let streams = 0
+    stubFetch((path, init) => {
+      if (path === '/api/chat/send' && init?.method === 'POST') return res(200, undefined, sse([], true))
+      if (path === '/api/chat/stream') {
+        streams++
+        // El primero trae eventos y se corta; después, solo fallos.
+        if (streams === 1) return res(200, undefined, sse([{ type: 'resync' }, { type: 'text-delta', text: '.' }], true))
+        return res(503, { error: 'unavailable' })
+      }
+      return undefined
+    })
+    const chat = await mount({ reconnectDelaysMs: [1, 1, 1] })
+    await act(async () => void (await chat.current.send('hola', [])))
+    await vi.waitFor(() => expect(chat.current.problem).toEqual({ kind: 'reconnect_failed' }), { timeout: 3000 })
+    // 1 con eventos + 4 fallidos (el mismo presupuesto que sin cortes previos: 1 intento + 3 reintentos).
+    expect(streams).toBe(5)
+  })
 })
 
 describe('useChat: confirmar el brief', () => {

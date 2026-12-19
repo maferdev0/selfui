@@ -386,7 +386,10 @@ export function useChat({ reconnectDelaysMs = RECONNECT_DELAYS_MS }: UseChatOpti
    * Se rinde tras tantos fallos seguidos como esperas haya.
    */
   const reattach = useCallback(async (): Promise<void> => {
-    for (let failures = 0; ; failures++) {
+    // Intentos seguidos sin eventos. Un enganche que trajo eventos la vuelve a 0: el próximo
+    // intento arranca con el presupuesto entero, igual que el primero.
+    let failures = 0
+    for (;;) {
       try {
         const res = await fetch('/api/chat/stream', { credentials: 'same-origin', headers: { accept: 'text/event-stream' } })
         if (res.status === 204) {
@@ -398,7 +401,12 @@ export function useChat({ reconnectDelaysMs = RECONNECT_DELAYS_MS }: UseChatOpti
           dispatch({ type: 'reconnecting', value: false })
           const r = await consume(res.body, 'snapshot')
           if (r.done) return
-          if (r.received) failures = 0
+          if (r.received) {
+            failures = 0
+            dispatch({ type: 'reconnecting', value: true })
+            await sleep(reconnectDelaysMs[0] ?? 0)
+            continue
+          }
         }
       } catch {
         // sin red: se reintenta
@@ -412,6 +420,7 @@ export function useChat({ reconnectDelaysMs = RECONNECT_DELAYS_MS }: UseChatOpti
       }
       dispatch({ type: 'reconnecting', value: true })
       await sleep(reconnectDelaysMs[failures]!)
+      failures++
     }
   }, [consume, finish, reconnectDelaysMs])
 
