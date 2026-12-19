@@ -112,6 +112,12 @@ describe('finalizeManifest', () => {
     for (const meta of [`<meta name="description" content="width=device-width">`, `<meta name="viewport" content="width=1024">`, `<!-- ${VP} -->`]) {
       expect((await fin(manifestOf({ 'index.html': doc(meta) }))).errors, meta).toHaveLength(1)
     }
+    // Un `<!--` sin cerrar dentro de un script en línea no se come la meta que viene después…
+    const script = `<script>if (a <!-- b) {}</script>${VP}`
+    expect((await fin(manifestOf({ 'index.html': doc(script) }))).errors, script).toEqual([])
+    // …y una meta escrita dentro de un script (un string) no cuenta.
+    const inScript = `<script>const m = '${VP}'</script>`
+    expect((await fin(manifestOf({ 'index.html': doc(inScript) }))).errors, inScript).toHaveLength(1)
     // Un fragmento (sin <html> ni doctype) no es un documento: no se marca.
     expect((await fin(manifestOf({ 'index.html': '<p>hola</p>', '404.html': '<main>no está</main>' }))).errors).toEqual([])
     // Una página 404 que es documento también lo necesita.

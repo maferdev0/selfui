@@ -63,7 +63,9 @@ export const NO_VIEWPORT =
  * más se revisa del CSS: que el sitio sea responsivo de verdad depende de la regla del prompt.
  */
 export function hasViewport(html: string): boolean {
-  const text = html.replace(/<!--[\s\S]*?(?:-->|$)/g, '')
+  // Primero los scripts y estilos en línea (su texto no es HTML: un `<!--` o una `<meta>` ahí adentro
+  // no cuentan), después los comentarios.
+  const text = html.replace(/<(script|style)\b[^>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, '').replace(/<!--[\s\S]*?(?:-->|$)/g, '')
   if (!/<!doctype\s+html|<html[\s>]/i.test(text)) return true
   for (const tag of text.match(/<meta\b[^>]*>/gi) ?? []) {
     const attrs = attributes(tag)
