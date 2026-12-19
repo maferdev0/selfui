@@ -332,6 +332,7 @@ export const en: Record<MessageKey, string> = {
   'versions.archive.confirm.other': 'Archive {n} versions',
   'versions.error.nothing_to_undo': 'Nothing to undo.',
   'versions.error.nothing_to_redo': 'Nothing to redo.',
+  'versions.error.archived': 'That version is archived: you cannot go back to it or redo into it.',
   'versions.error.not_found': 'That version no longer exists.',
   'versions.error.offline': 'Could not reach the server.',
   'versions.error.other': 'Could not do it ({code}).',

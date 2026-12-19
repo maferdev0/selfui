@@ -5,10 +5,11 @@ import { join } from 'node:path'
 import { createHash } from 'node:crypto'
 import { openDb } from '../../src/server/db.js'
 import { Settings } from '../../src/server/settings.js'
-import { BranchLimitError, ForkDepthError, VersionStore, type Manifest, type VNode } from '../../src/server/versions/store.js'
+import { ArchivedNodeError, BranchLimitError, ForkDepthError, VersionStore, type Manifest, type VNode } from '../../src/server/versions/store.js'
 
 let s: VersionStore
 let settings: Settings
+let db: ReturnType<typeof openDb>
 let n = 0
 
 /** Commit con un archivo propio, para que cada nodo tenga contenido distinto. */
@@ -19,7 +20,7 @@ const c = (parentId: string | null, extra: Partial<Parameters<VersionStore['comm
 }
 
 beforeEach(() => {
-  const db = openDb(':memory:')
+  db = openDb(':memory:')
   settings = new Settings(db)
   s = new VersionStore(db, ':memory:', settings)
 })
@@ -204,6 +205,36 @@ describe('VersionStore', () => {
     const a2 = c(a.id)
     expect(s.forkDepth(a2.id)).toBe(0)
     expect(s.tips().map((t) => t.id)).toEqual([a2.id])
+  })
+  it('rehacer nunca lleva el borrador a una versión archivada', () => {
+    // P con hijos A y B (B el último); borrador en A, se archiva B, se vuelve a P y se rehace.
+    const p = c(null), a = c(p.id)
+    s.undo()
+    const b = c(p.id)
+    s.goto(a.id)
+    s.archiveBranch(b.id)
+    s.goto(p.id)
+    expect(s.redoPath()).toEqual([])
+    expect(s.redo()).toBeNull()
+    expect(s.draft()!.id).toBe(p.id)
+  })
+  it('un redo_child_id viejo que apunta a una versión archivada se ignora y se limpia', () => {
+    const p = c(null), a = c(p.id)
+    s.undo()
+    s.archiveBranch(a.id)
+    // Como lo dejaba la versión anterior: el puntero sigue apuntando a lo archivado.
+    db.prepare('UPDATE version_nodes SET redo_child_id = ? WHERE id = ?').run(a.id, p.id)
+    expect(s.redoPath()).toEqual([])
+    expect(s.redo()).toBeNull()
+    expect(s.draft()!.id).toBe(p.id)
+    expect((db.prepare('SELECT redo_child_id AS r FROM version_nodes WHERE id = ?').get(p.id) as { r: string | null }).r).toBeNull()
+  })
+  it('goto a una versión archivada: la acción del usuario lanza ArchivedNodeError', () => {
+    const p = c(null), a = c(p.id)
+    s.undo()
+    s.archiveBranch(a.id)
+    expect(() => s.goto(a.id, { allowArchived: false })).toThrow(ArchivedNodeError)
+    expect(s.draft()!.id).toBe(p.id)
   })
   it('getBlob en memoria devuelve una copia', () => {
     const h = s.putBlob(Buffer.from('abc'))

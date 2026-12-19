@@ -98,7 +98,7 @@ export function NodePanel({
         </p>
       </div>
       <div className="vpanel-actions">
-        <Button size="sm" onClick={() => void versions.goto(id)} disabled={isDraft || running}>
+        <Button size="sm" onClick={() => void versions.goto(id)} disabled={isDraft || node.archived || running} title={node.archived ? t('versions.error.archived') : undefined}>
           {t('versions.goto')}
         </Button>
         <Button size="sm" variant="secondary" onClick={() => onPublish(id)} disabled={isPublished || node.hasErrors || running}>

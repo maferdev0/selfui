@@ -125,8 +125,11 @@ export function createVersionRoutes(deps: Pick<Deps, 'db' | 'engine' | 'store' |
     const refused = busy(c)
     if (refused) return refused
     const id = c.req.param('id')
-    if (!store.get(id)) return notFound(c)
-    return c.json({ draft: draftView(store.goto(id)) })
+    const node = store.get(id)
+    if (!node) return notFound(c)
+    // Archivar no tiene vuelta atrás: el borrador nunca queda sobre una versión archivada.
+    if (node.archived) return c.json({ error: 'archived' }, 409)
+    return c.json({ draft: draftView(store.goto(id, { allowArchived: false })) })
   })
 
   routes.post('/api/versions/:id/publish', (c) => {

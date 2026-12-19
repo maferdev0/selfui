@@ -331,6 +331,7 @@ export const es = {
   'versions.archive.confirm.other': 'Archivar {n} versiones',
   'versions.error.nothing_to_undo': 'No hay nada que deshacer.',
   'versions.error.nothing_to_redo': 'No hay nada que rehacer.',
+  'versions.error.archived': 'Esa versión está archivada: no se puede volver a ella ni rehacer hacia ella.',
   'versions.error.not_found': 'Esa versión ya no existe.',
   'versions.error.offline': 'No se pudo hablar con el servidor.',
   'versions.error.other': 'No se pudo hacer ({code}).',

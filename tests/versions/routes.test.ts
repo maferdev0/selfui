@@ -120,6 +120,22 @@ describe('deshacer, rehacer, ir a', () => {
     expect(r).toMatchObject({ draft: { id: c.id } })
     expect(deps.store.draft()!.id).toBe(c.id)
   })
+  it('ir a una versión archivada → 409 archived; rehacer hacia una → 409 nothing_to_redo', async () => {
+    const [, b, c] = await linear()
+    await call('POST', '/api/versions/undo')
+    expect((await call('POST', `/api/versions/${c.id}/archive`)).status).toBe(409) // lo deshecho no se archiva
+    deps.db.prepare('UPDATE version_nodes SET redo_child_id = NULL WHERE id = ?').run(b.id)
+    expect((await call('POST', `/api/versions/${c.id}/archive`)).status).toBe(200)
+    const go = await call('POST', `/api/versions/${c.id}/goto`)
+    expect(go.status).toBe(409)
+    expect(await go.json()).toEqual({ error: 'archived' })
+    expect(deps.store.draft()!.id).toBe(b.id)
+    // Un puntero de rehacer viejo hacia lo archivado no se ofrece ni se sigue.
+    deps.db.prepare('UPDATE version_nodes SET redo_child_id = ? WHERE id = ?').run(c.id, b.id)
+    expect((await json(call('GET', '/api/versions'))).redoPath).toEqual([])
+    expect(await json(call('POST', '/api/versions/redo'))).toEqual({ error: 'nothing_to_redo' })
+    expect(deps.store.draft()!.id).toBe(b.id)
+  })
   it('sin nada que deshacer o rehacer → 409', async () => {
     const [a] = await linear()
     expect(await json(call('POST', '/api/versions/redo'))).toEqual({ error: 'nothing_to_redo' })
