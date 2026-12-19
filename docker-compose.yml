@@ -1,0 +1,24 @@
+# selfui para Coolify (build pack "Docker Compose"). Los dominios se asignan al servicio en Coolify,
+# por eso no hay `ports:`: el proxy de Coolify (Traefik) llega al contenedor por el puerto 3000.
+# `${VAR:?}` es obligatoria: Coolify no despliega y Compose falla mientras esté vacía. Sin texto
+# después de `:?` a propósito: Coolify lo tomaría como valor inicial.
+services:
+  selfui:
+    build: .
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      # Dominio público del sitio, sin protocolo (p. ej. mafer.dev).
+      SITE_HOST: ${SITE_HOST:?}
+      # Vacío: admin.<SITE_HOST>.
+      ADMIN_HOST: ${ADMIN_HOST:-}
+      # Clave maestra (openssl rand -hex 32). No cambiarla nunca después del primer arranque.
+      SELFUI_SECRET: ${SELFUI_SECRET:?}
+      # Proxies delante del contenedor: Traefik de Coolify = 1; sumá uno por cada proxy más (CDN).
+      TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+    volumes:
+      - selfui-data:/data
+
+volumes:
+  selfui-data:
