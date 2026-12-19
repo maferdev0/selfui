@@ -1,4 +1,5 @@
 import type { Manifest, VersionStore } from '../versions/store.js'
+import { FORM_NAME, FORMS_DIR, parseFormDef } from './forms.js'
 import { compileTailwind } from './tailwind.js'
 import { isPage, pageUrl, renderContext, renderTemplate, SITE_CSS, type SiteInfo } from './render.js'
 
@@ -24,6 +25,17 @@ export async function finalizeManifest(
     out[SITE_CSS] = store.putBlob(Buffer.from(await compileTailwind(files)))
   } catch (e) {
     errors.push(`styles.css: ${message(e)}`)
+  }
+
+  for (const [p, h] of Object.entries(out)) {
+    if (!p.startsWith(FORMS_DIR)) continue
+    const m = /^_forms\/([^/]+)\.json$/.exec(p)
+    if (!m || !FORM_NAME.test(m[1]!)) {
+      errors.push(`${p}: nombre de formulario inválido`)
+      continue
+    }
+    const r = parseFormDef(store.getBlob(h).toString('utf8'))
+    if ('error' in r) errors.push(`${p}: ${r.error}`)
   }
 
   const ctx = renderContext(out, store, site, (w) => warnings.push(w))

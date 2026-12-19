@@ -6,6 +6,7 @@ import type { Deps } from '../app.js'
 import { requireSession, type AuthEnv } from '../auth/routes.js'
 import type { VNode } from '../versions/store.js'
 import { isPage, pageUrl, renderPage, PAGE_CACHE_MAX, type PageCache, type PageResult, type SiteInfo } from './render.js'
+import { formsPublicApp } from './forms.js'
 import { createPreviewToken, verifyPreviewToken } from './previewToken.js'
 
 const PLACEHOLDER = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'placeholder.html'), 'utf8')
@@ -54,6 +55,7 @@ export function siteApp(deps: Deps): Hono {
   const base = { 'Content-Security-Policy': SITE_CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' }
   const plain = (c: Context, body: string, contentType: string) => c.body(body, 200, { ...base, 'Content-Type': contentType })
 
+  app.route('/', formsPublicApp(deps))
   app.get('/sitemap.xml', (c) => {
     const node = deps.store.published()
     if (node && 'sitemap.xml' in node.manifest) return serveNode(c, node)

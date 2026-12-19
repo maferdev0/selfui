@@ -7,6 +7,7 @@ import { createAuthRoutes, originGuard } from './auth/routes.js'
 import { createProviderRoutes, type ProviderKeys } from './llm/keys.js'
 import type { VersionStore } from './versions/store.js'
 import { previewApp, siteApp } from './site/serve.js'
+import { submissionsApp } from './site/forms.js'
 
 export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys; store: VersionStore }
 
@@ -16,6 +17,7 @@ function createAdmin(deps: Deps): Hono {
   admin.route('/', createAuthRoutes(deps))
   admin.route('/', createProviderRoutes(deps))
   admin.route('/', previewApp(deps))
+  admin.route('/', submissionsApp(deps))
   admin.get('/api/health', (c) => c.json({ ok: true }))
   return admin
 }

@@ -65,7 +65,7 @@ describe('finalizeManifest', () => {
       ['_forms/x.json', '@import "./_forms/x.json";'],
       ['_privado/x.css', '@import "./_privado/x.css";'],
     ]) {
-      const { errors } = await fin(manifestOf({ 'index.html': 'x', 'styles.css': `@import "tailwindcss";\n${input}`, [path!]: '.x { color: red }' }))
+      const { errors } = await fin(manifestOf({ 'index.html': 'x', 'styles.css': `@import "tailwindcss";\n${input}`, [path!]: path === '_forms/x.json' ? '{"fields":[]}' : '.x { color: red }' }))
       expect(errors, input).toHaveLength(1)
       expect(errors[0]).toMatch(/^styles\.css: /)
     }
