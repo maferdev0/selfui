@@ -95,20 +95,31 @@ describe('sesiones', () => {
     expect(deps.db.prepare('SELECT COUNT(*) AS n FROM sessions WHERE expires_at <= ?').get(Date.now())).toEqual({ n: 0 })
     expect((await get('/api/me', { cookie: `selfui_session=${token}` })).status).toBe(401)
   })
-  it('la cookie lleva Secure solo en producción', async () => {
+  it('en producción la cookie es __Host- (Secure, Path=/, sin Domain); en desarrollo, el nombre simple sin Secure', async () => {
     const prod = makeDeps()
     prod.config.production = true
     const prodApp = createApp(prod)
     const cookie = await loginAs(prodApp, prod)
-    expect(cookie).toMatch(/^selfui_session=/)
+    expect(cookie).toMatch(/^__Host-selfui_session=/)
     const t = ensureInstallToken(deps.db)!
     const prodRes = await prodApp.request('/api/auth/login', {
       method: 'POST',
       headers: { host: ADMIN, 'content-type': 'application/json' },
       body: JSON.stringify({ username: 'tester', password: 'una-clave-larga-123' }),
     })
-    expect(prodRes.headers.get('set-cookie')).toMatch(/Secure/i)
+    const set = prodRes.headers.get('set-cookie')!
+    expect(set).toMatch(/^__Host-selfui_session=/)
+    expect(set).toMatch(/; Secure/i)
+    expect(set).toMatch(/; Path=\//i)
+    expect(set).not.toMatch(/Domain=/i)
+    const prodGet = (c: string) => prodApp.request('/api/me', { headers: { host: ADMIN, cookie: c } })
+    expect((await prodGet(cookie)).status).toBe(200)
+    // Una cookie sin prefijo (la que podría plantar el sitio público con Domain=) no cuenta, aunque traiga un token válido.
+    expect((await prodGet(`selfui_session=${cookie.split('=')[1]}`)).status).toBe(401)
+    const out = await prodApp.request('/api/auth/logout', { method: 'POST', headers: { host: ADMIN, cookie } })
+    expect(out.headers.get('set-cookie')).toMatch(/^__Host-selfui_session=;.*Secure/i)
     const dev = await post('/api/auth/install', { token: t, username: 'a', password: 'una-clave-larga' })
+    expect(dev.headers.get('set-cookie')).toMatch(/^selfui_session=/)
     expect(dev.headers.get('set-cookie')).not.toMatch(/Secure/i)
   })
 })

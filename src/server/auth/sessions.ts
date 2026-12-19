@@ -2,6 +2,13 @@ import { createHash, randomBytes } from 'node:crypto'
 import type { Db } from '../db.js'
 
 export const SESSION_COOKIE = 'selfui_session'
+
+/**
+ * Nombre de la cookie de sesión. En producción lleva el prefijo `__Host-` (exige Secure, Path=/ y
+ * ningún Domain): el sitio público, en el dominio padre, no puede plantar una cookie con ese nombre
+ * que la tape. En desarrollo, sobre http, el nombre simple.
+ */
+export const sessionCookieName = (production: boolean) => (production ? `__Host-${SESSION_COOKIE}` : SESSION_COOKIE)
 export const SESSION_TTL_MS = 30 * 24 * 60 * 60 * 1000
 
 export interface SessionUser {

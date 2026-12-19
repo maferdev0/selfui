@@ -52,7 +52,7 @@ function contentDisposition(a: Attachment): string {
  * y solo en el host de admin. Se sirven con `nosniff`, CSP `sandbox` y como descarga salvo
  * imagen, PDF, audio y video.
  */
-export function createAttachmentRoutes(deps: Pick<Deps, 'db' | 'engine'>): Hono<AuthEnv> {
+export function createAttachmentRoutes(deps: Pick<Deps, 'db' | 'config' | 'engine'>): Hono<AuthEnv> {
   const store = deps.engine.attachments
   const routes = new Hono<AuthEnv>()
   routes.use('/api/attachments', requireSession(deps))

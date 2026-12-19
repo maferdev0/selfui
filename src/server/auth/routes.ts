@@ -9,7 +9,7 @@ import type { Config } from '../config.js'
 import { hasUser, verifyInstallToken } from './install.js'
 import { RateLimiter } from './ratelimit.js'
 import {
-  SESSION_COOKIE,
+  sessionCookieName,
   SESSION_TTL_MS,
   createSession,
   destroyOtherSessions,
@@ -50,9 +50,10 @@ export function clientIp(c: Context, hops: number): string {
 }
 
 /** Rutas protegidas: exige cookie de sesión válida y deja `user` en el contexto. */
-export function requireSession(deps: Pick<Deps, 'db'>): MiddlewareHandler<AuthEnv> {
+export function requireSession(deps: Pick<Deps, 'db' | 'config'>): MiddlewareHandler<AuthEnv> {
+  const name = sessionCookieName(deps.config.production)
   return async (c, next) => {
-    const user = getSessionUser(deps.db, getCookie(c, SESSION_COOKIE))
+    const user = getSessionUser(deps.db, getCookie(c, name))
     if (!user) return c.json({ error: 'unauthorized' }, 401)
     c.set('user', user)
     await next()
@@ -83,10 +84,11 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
   const { db, config } = deps
   const routes = new Hono<AuthEnv>()
   const limiter = new RateLimiter(5, 15 * 60 * 1000)
+  const cookieName = sessionCookieName(config.production)
   let dummyHash: Promise<string> | null = null // para igualar tiempos con usuario inexistente
 
   const startSession = (c: Context, userId: number) => {
-    setCookie(c, SESSION_COOKIE, createSession(db, userId), {
+    setCookie(c, cookieName, createSession(db, userId), {
       httpOnly: true,
       sameSite: 'Strict',
       path: '/',
@@ -98,7 +100,7 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
   routes.get('/api/auth/state', (c) =>
     c.json({
       installed: hasUser(db),
-      authenticated: getSessionUser(db, getCookie(c, SESSION_COOKIE)) !== null,
+      authenticated: getSessionUser(db, getCookie(c, cookieName)) !== null,
       // Idioma por defecto de la consola, para las pantallas previas al acceso.
       locale: deps.settings.get('locale'),
     }),
@@ -141,8 +143,8 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
   })
 
   routes.post('/api/auth/logout', (c) => {
-    destroySession(db, getCookie(c, SESSION_COOKIE))
-    deleteCookie(c, SESSION_COOKIE, { path: '/' })
+    destroySession(db, getCookie(c, cookieName))
+    deleteCookie(c, cookieName, { path: '/', secure: config.production })
     return c.json({ ok: true })
   })
 
@@ -168,7 +170,7 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
     const passwordHash = await hash(body.data.next)
     db.transaction(() => {
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, user.id)
-      destroyOtherSessions(db, user.id, getCookie(c, SESSION_COOKIE)!)
+      destroyOtherSessions(db, user.id, getCookie(c, cookieName)!)
     })()
     limiter.reset(key)
     return c.json({ ok: true })

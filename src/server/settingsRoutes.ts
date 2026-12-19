@@ -39,7 +39,7 @@ const patchBody = z
  * `currentModel` dice si la instalación ya eligió modelo. Bajar `maxBranches` o `maxForkDepth` por
  * debajo del árbol actual no toca nada: solo limita las ramas nuevas.
  */
-export function createSettingsRoutes(deps: Pick<Deps, 'db' | 'settings'>): Hono<AuthEnv> {
+export function createSettingsRoutes(deps: Pick<Deps, 'db' | 'config' | 'settings'>): Hono<AuthEnv> {
   const { settings } = deps
   const routes = new Hono<AuthEnv>()
   routes.use('/api/settings', requireSession(deps))

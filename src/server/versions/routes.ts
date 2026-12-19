@@ -41,7 +41,7 @@ function listView(node: VNode, extra: { forkDepth: number; childCount: number })
  * o poda responde 409 `busy` mientras corre un turno (el turno confirma su nodo sobre el borrador
  * con el que empezó); leer, fijar y comparar no tocan nada que el turno use.
  */
-export function createVersionRoutes(deps: Pick<Deps, 'db' | 'engine' | 'store' | 'settings'>): Hono<AuthEnv> {
+export function createVersionRoutes(deps: Pick<Deps, 'db' | 'config' | 'engine' | 'store' | 'settings'>): Hono<AuthEnv> {
   const { store, engine, settings } = deps
   const routes = new Hono<AuthEnv>()
   routes.use('/api/versions', requireSession(deps))

@@ -179,7 +179,7 @@ export async function listAllModels(deps: LlmDeps): Promise<ModelEntry[]> {
 const currentBody = z.object({ ref: z.string().max(300), effort: z.enum(EFFORTS) })
 const hiddenBody = z.object({ hidden: z.boolean() })
 
-export function createModelRoutes(deps: LlmDeps & Pick<Deps, 'db'>): Hono<AuthEnv> {
+export function createModelRoutes(deps: LlmDeps & Pick<Deps, 'db' | 'config'>): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>()
   routes.use('/api/models', requireSession(deps))
   routes.use('/api/models/*', requireSession(deps))

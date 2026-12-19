@@ -25,7 +25,7 @@ export function fakeProviderFromEnv(env: NodeJS.ProcessEnv, config: Pick<Config,
  * `POST /api/_test/fake-script` encola un turno y `DELETE` vacía la cola. `createApp` las monta
  * solo con `testRoutes` (index.ts: `SELFUI_FAKE_LLM=1` fuera de producción) y proveedor simulado.
  */
-export function createTestRoutes(deps: Pick<Deps, 'db' | 'llm'>): Hono<AuthEnv> {
+export function createTestRoutes(deps: Pick<Deps, 'db' | 'config' | 'llm'>): Hono<AuthEnv> {
   const fake = deps.llm.fake
   const routes = new Hono<AuthEnv>()
   if (!fake) return routes

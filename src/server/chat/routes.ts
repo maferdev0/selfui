@@ -75,7 +75,7 @@ export function startFailure(c: Context, e: unknown): Response {
   throw e
 }
 
-export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine' | 'keys' | 'settings' | 'llm' | 'store'>, opts: { pingMs?: number } = {}): Hono<AuthEnv> {
+export function createChatRoutes(deps: Pick<Deps, 'db' | 'config' | 'engine' | 'keys' | 'settings' | 'llm' | 'store'>, opts: { pingMs?: number } = {}): Hono<AuthEnv> {
   const { engine } = deps
   const pingMs = opts.pingMs ?? PING_MS
   const routes = new Hono<AuthEnv>()

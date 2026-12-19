@@ -12,7 +12,7 @@ const moreBody = z.object({ note: z.string().trim().max(4000).optional() })
  * Galería de propuestas. `use` y `more` responden con el stream SSE del turno que disparan,
  * igual que `/api/chat/send`; con un turno en curso, 409 `busy`.
  */
-export function createProposalRoutes(deps: Pick<Deps, 'db' | 'engine'>, opts: { pingMs?: number } = {}): Hono<AuthEnv> {
+export function createProposalRoutes(deps: Pick<Deps, 'db' | 'config' | 'engine'>, opts: { pingMs?: number } = {}): Hono<AuthEnv> {
   const { engine } = deps
   const pingMs = opts.pingMs ?? PING_MS
   const routes = new Hono<AuthEnv>()

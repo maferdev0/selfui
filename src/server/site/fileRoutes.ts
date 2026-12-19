@@ -24,7 +24,7 @@ function asText(buf: Buffer): string | null {
  * contenido como cadena dentro de JSON: el HTML, JS o SVG del árbol nunca se sirve con su tipo en
  * el origen de admin. Los binarios, solo metadatos.
  */
-export function createFileRoutes(deps: Pick<Deps, 'db' | 'store'>): Hono<AuthEnv> {
+export function createFileRoutes(deps: Pick<Deps, 'db' | 'config' | 'store'>): Hono<AuthEnv> {
   const { store } = deps
   const routes = new Hono<AuthEnv>()
   routes.use('/api/files', requireSession(deps))
