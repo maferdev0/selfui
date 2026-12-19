@@ -174,15 +174,27 @@ Compilar y arrancar como en producción:
 
 ```sh
 npm run build
-NODE_ENV=production SITE_HOST=localhost SELFUI_SECRET=... npm start
+NODE_ENV=production SITE_HOST=localhost TRUST_PROXY_HOPS=0 SELFUI_SECRET=... npm start
 ```
 
 Con Docker:
 
 ```sh
 docker build -t selfui .
-docker run --rm -e SITE_HOST=localhost -p 3000:3000 selfui
+docker run --rm -e SITE_HOST=localhost -e TRUST_PROXY_HOPS=0 -p 3000:3000 selfui
 ```
+
+La consola queda en `http://admin.localhost:3000` y la clave de instalación sale en la salida del
+contenedor. Sin `-v` los datos se pierden al detenerlo. Dos cosas de correr así, sin proxy ni HTTPS:
+
+- `TRUST_PROXY_HOPS=0`: no hay proxy delante, así que la IP de los límites de intentos es la de la
+  conexión. Con el valor por defecto (`1`) se tomaría de `X-Forwarded-For`, que escribe el propio
+  cliente.
+- La imagen corre con `NODE_ENV=production`, y en producción la cookie de sesión es
+  `__Host-selfui_session` con `Secure`, también sobre http. Chrome y Chromium tratan
+  `http://*.localhost` como origen seguro y la guardan (probado con Chromium); otros navegadores
+  dependen de que hagan lo mismo. Safari no lo hace: ahí el acceso no queda guardado y la consola
+  vuelve a pedir la contraseña. En ese caso usá `npm run dev` (sin `Secure`) o poné HTTPS delante.
 
 ## Pruebas
 
