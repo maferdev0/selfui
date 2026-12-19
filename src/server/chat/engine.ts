@@ -1,7 +1,7 @@
 import { generateText, isStepCount, streamText, type LanguageModel } from 'ai'
 import type { Deps } from '../app.js'
 import { getProvider } from '../llm/providers.js'
-import { parseModelRef, type ModelRef } from '../llm/capabilities.js'
+import { capabilitiesFor, parseModelRef, type ModelRef } from '../llm/capabilities.js'
 import { effortOptions } from '../llm/effort.js'
 import { finalizeManifest } from '../site/validate.js'
 import { siteInfo } from '../site/serve.js'
@@ -9,7 +9,8 @@ import { ProposalStore } from '../proposals/store.js'
 import { Staging } from '../tree/staging.js'
 import { BranchLimitError, ForkDepthError, type Manifest, type VNode } from '../versions/store.js'
 import { Channel } from './channel.js'
-import { MessageStore, toModelMessages, type ChatEvent, type MessageStatus, type Part } from './messages.js'
+import { MessageStore, type ChatEvent, type MessageStatus, type Part } from './messages.js'
+import { compact, contextFor, estimateTokens, needsCompaction, pending, textTokens, type CompactionDeps } from './compaction.js'
 import { buildSystemPrompt, type Locale } from './prompt.js'
 import { Conversation, type ConversationState, type Stage } from './stages.js'
 import { toolsFor } from './tools.js'
@@ -171,6 +172,7 @@ export class Engine {
   readonly conversation: Conversation
   readonly proposals: ProposalStore
   private turn: Turn | null = null
+  private compacting = false
 
   constructor(private deps: EngineDeps) {
     this.messages = new MessageStore(deps.db)
@@ -187,7 +189,7 @@ export class Engine {
   }
 
   isRunning(): boolean {
-    return this.turn !== null
+    return this.turn !== null || this.compacting
   }
 
   state(): ConversationState {
@@ -282,6 +284,22 @@ export class Engine {
     return this.conversation.state()
   }
 
+  /** Compactación a pedido; devuelve el `seq` hasta el que se resumió (sin cambios si no había nada). */
+  async compact(): Promise<number> {
+    this.ensureIdle()
+    const model = this.resolveModel()
+    this.compacting = true
+    try {
+      return await compact(this.compactionDeps(model))
+    } finally {
+      this.compacting = false
+    }
+  }
+
+  private compactionDeps(model: ResolvedModel, excludeId?: string, signal?: AbortSignal): CompactionDeps {
+    return { messages: this.messages, conversation: this.conversation, model: model.model, providerOptions: model.providerOptions, locale: this.locale, excludeId, signal }
+  }
+
   /** Detiene el turno en curso; true si había uno. */
   stop(): boolean {
     if (!this.turn) return false
@@ -305,7 +323,7 @@ export class Engine {
   }
 
   private ensureIdle(): void {
-    if (this.turn) throw new BusyError()
+    if (this.turn || this.compacting) throw new BusyError()
   }
 
   private ensureStage(stage: Stage): void {
@@ -415,9 +433,7 @@ export class Engine {
     try {
       staging = new Staging(store, base)
       const state = this.conversation.state()
-      const result = streamText({
-        model: model.model,
-        instructions: buildSystemPrompt({
+      const instructions = buildSystemPrompt({
           stage,
           brief: state.brief,
           briefConfirmed: state.briefConfirmed,
@@ -426,8 +442,14 @@ export class Engine {
           draftId: base?.id ?? null,
           locale: this.locale,
           proposals: stage === 'proposals' ? this.proposals.list().filter((p) => p.errors.length === 0).map((p) => ({ round: p.round, title: p.title, axes: p.axes })) : undefined,
-        }),
-        messages: toModelMessages(this.messages.active().filter((m) => m.id !== turn.messageId)),
+      })
+      const cdeps = this.compactionDeps(model, turn.messageId, signal)
+      await this.compactIfNeeded(cdeps, model.ref, instructions, emit)
+      if (signal.aborted) throw signal.reason
+      const result = streamText({
+        model: model.model,
+        instructions,
+        messages: contextFor(cdeps),
         tools: toolsFor(stage, { staging, conversation: this.conversation, emit, store, site: siteInfo(this.deps), proposals: this.proposals }),
         stopWhen: isStepCount(MAX_STEPS),
         abortSignal: signal,
@@ -541,6 +563,22 @@ export class Engine {
       this.turn = null
       emit(final)
       turn.channel.close()
+    }
+  }
+
+  /** Al empezar el turno: si el contexto pasó el umbral del modelo, compacta; un fallo no frena el turno. */
+  private async compactIfNeeded(cdeps: CompactionDeps, ref: ModelRef, instructions: string, emit: (e: ChatEvent) => void): Promise<void> {
+    const { contextWindow } = capabilitiesFor(ref, this.deps.settings.get('modelOverrides'))
+    const summary = this.conversation.state().summary
+    const tokens = estimateTokens(pending(cdeps)) + textTokens(instructions) + (summary ? textTokens(summary) : 0)
+    if (!needsCompaction(tokens, contextWindow)) return
+    try {
+      const before = this.conversation.state().summaryUptoSeq
+      const uptoSeq = await compact(cdeps)
+      if (uptoSeq !== before) emit({ type: 'compacted', uptoSeq })
+    } catch (e) {
+      if (cdeps.signal?.aborted) throw cdeps.signal.reason
+      console.warn(`[chat] no se pudo compactar la conversación; el turno sigue sin compactar: ${errorMessage(e)}`)
     }
   }
 

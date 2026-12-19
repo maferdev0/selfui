@@ -97,6 +97,11 @@ export class Conversation {
     this.db.prepare('UPDATE conversation SET style_guide = NULL WHERE id = 1').run()
   }
 
+  /** Resumen en texto plano de los mensajes hasta `uptoSeq` (inclusive); no borra mensajes. */
+  saveSummary(summary: string, uptoSeq: number): void {
+    this.db.prepare('UPDATE conversation SET summary = ?, summary_upto_seq = ? WHERE id = 1').run(summary, uptoSeq)
+  }
+
   setStage(stage: Stage): void {
     this.db.prepare('UPDATE conversation SET stage = ? WHERE id = 1').run(stage)
   }

@@ -24,6 +24,8 @@ export type ChatEvent =
   | { type: 'stage'; stage: Stage }
   | { type: 'brief-pending'; brief: Brief }
   | { type: 'proposal'; proposal: ProposalSummary }
+  /** La conversación se compactó: los mensajes hasta `uptoSeq` ya no los ve el modelo (el usuario los sigue viendo). */
+  | { type: 'compacted'; uptoSeq: number }
   | { type: 'done'; messageId: string }
   | { type: 'error'; message: string; code?: string }
   /** Primer evento de quien se engancha a un turno en curso: debe recargar los mensajes. */

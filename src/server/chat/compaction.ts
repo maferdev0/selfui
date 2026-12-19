@@ -1,0 +1,157 @@
+import { generateText, type LanguageModel, type ModelMessage } from 'ai'
+import type { Conversation } from './stages.js'
+import { toModelMessages, type Message, type MessageStore, type Part } from './messages.js'
+import type { Locale } from './prompt.js'
+
+/** Por encima de esta fracción de la ventana de contexto se compacta. */
+export const COMPACTION_THRESHOLD = 0.7
+export const KEEP_LAST = 12
+const CHARS_PER_TOKEN = 3.5
+const TOKENS_PER_IMAGE = 1500
+const TRANSCRIPT_TOOL_MAX = 600
+
+export interface CompactionDeps {
+  messages: MessageStore
+  conversation: Conversation
+  model: LanguageModel
+  providerOptions: Record<string, unknown>
+  locale: Locale
+  /** Mensaje del turno en curso (aún vacío): ni se resume ni cuenta. */
+  excludeId?: string
+  signal?: AbortSignal
+}
+
+export const textTokens = (text: string): number => Math.ceil(text.length / CHARS_PER_TOKEN)
+
+function partChars(p: Part): number {
+  switch (p.type) {
+    case 'text':
+      return p.text.length
+    case 'tool':
+      return JSON.stringify(p.input ?? null).length + (p.error ?? JSON.stringify(p.output ?? null)).length + p.name.length
+    default:
+      return 0 // el razonamiento no se reenvía; las imágenes se cuentan aparte
+  }
+}
+
+/** Estimación de lo que ocupan los mensajes en el contexto del modelo. */
+export function estimateTokens(messages: Message[]): number {
+  let chars = 0
+  let images = 0
+  for (const m of messages) {
+    for (const p of m.parts) {
+      if (p.type === 'attachment') images++
+      else chars += partChars(p)
+    }
+  }
+  return Math.ceil(chars / CHARS_PER_TOKEN) + images * TOKENS_PER_IMAGE
+}
+
+export function needsCompaction(tokens: number, contextWindow: number): boolean {
+  return tokens > contextWindow * COMPACTION_THRESHOLD
+}
+
+/** Mensajes vigentes del historial, sin el del turno en curso. */
+function history(d: Pick<CompactionDeps, 'messages' | 'excludeId'>): Message[] {
+  return d.messages.active().filter((m) => m.id !== d.excludeId)
+}
+
+/** Mensajes que el modelo ve tal cual: posteriores al último resumido. */
+export function pending(d: Pick<CompactionDeps, 'messages' | 'conversation' | 'excludeId'>): Message[] {
+  const upto = d.conversation.state().summaryUptoSeq
+  return history(d).filter((m) => m.seq > upto)
+}
+
+const SUMMARY_NOTE: Record<Locale, (s: string) => string> = {
+  es: (s) => `<system-note>\nResumen de la conversación anterior (los mensajes originales siguen en el historial del usuario, pero ya no los ves):\n\n${s}\n</system-note>`,
+  en: (s) => `<system-note>\nSummary of the earlier conversation (the original messages remain in the user's history, but you no longer see them):\n\n${s}\n</system-note>`,
+}
+
+/**
+ * Historial para el modelo (el prompt de sistema va aparte, en `instructions`): el resumen como
+ * primer mensaje y los mensajes vigentes posteriores al último resumido.
+ */
+export function contextFor(d: Pick<CompactionDeps, 'messages' | 'conversation' | 'locale' | 'excludeId'>): ModelMessage[] {
+  const { summary } = d.conversation.state()
+  const out = toModelMessages(pending(d))
+  return summary ? [{ role: 'user', content: SUMMARY_NOTE[d.locale](summary) }, ...out] : out
+}
+
+const SUMMARY_PROMPT: Record<Locale, string> = {
+  es: [
+    'Sos quien resume una conversación larga entre un usuario y su asistente que construye un sitio web, para que el asistente pueda seguir sin releer nada. Escribí en español, en texto plano (sin Markdown pesado), en tercera persona, de forma densa y fiel; no inventes nada.',
+    'Conservá sin falta:',
+    '- las decisiones que tomó el usuario (y cuáles quedaron firmes);',
+    '- sus preferencias y lo que rechazó (con el motivo si lo dio);',
+    '- los pedidos pendientes, todavía sin cumplir;',
+    '- los nombres de los archivos, páginas y colecciones creados o modificados;',
+    '- los errores sin resolver.',
+    'Si te dan un resumen previo, integralo con lo nuevo en un solo resumen coherente. Descartá saludos, rodeos y detalles ya resueltos.',
+    'Límite: 1500 palabras como máximo.',
+  ].join('\n'),
+  en: [
+    'You summarize a long conversation between a user and their assistant, who is building a website, so the assistant can carry on without rereading anything. Write in English, in plain text (no heavy Markdown), in third person, dense and faithful; invent nothing.',
+    'Always preserve:',
+    '- the decisions the user made (and which ones are settled);',
+    '- their preferences and what they rejected (with the reason if given);',
+    '- pending requests, not yet fulfilled;',
+    '- the names of the files, pages and collections created or changed;',
+    '- unresolved errors.',
+    'If you are given a previous summary, merge it with the new material into one coherent summary. Drop greetings, detours and details already settled.',
+    'Limit: 1500 words at most.',
+  ].join('\n'),
+}
+
+const LABELS: Record<Locale, { previous: string; transcript: string; user: string; assistant: string; system: string; attachment: string; tool: string }> = {
+  es: { previous: 'Resumen previo', transcript: 'Mensajes nuevos', user: 'Usuario', assistant: 'Asistente', system: 'Nota del sistema', attachment: 'imagen o archivo adjunto', tool: 'herramienta' },
+  en: { previous: 'Previous summary', transcript: 'New messages', user: 'User', assistant: 'Assistant', system: 'System note', attachment: 'attached image or file', tool: 'tool' },
+}
+
+const clip = (s: string, max: number) => (s.length <= max ? s : `${s.slice(0, max)}…`)
+
+function render(m: Message, locale: Locale): string {
+  const l = LABELS[locale]
+  const lines: string[] = []
+  for (const p of m.parts) {
+    if (p.type === 'text' && p.text !== '') lines.push(p.text)
+    else if (p.type === 'attachment') lines.push(`[${l.attachment}]`)
+    else if (p.type === 'tool') {
+      const result = p.error !== undefined ? `error: ${p.error}` : p.output !== undefined ? JSON.stringify(p.output) : '…'
+      lines.push(`[${l.tool} ${p.name}(${clip(JSON.stringify(p.input ?? null), TRANSCRIPT_TOOL_MAX)}) → ${clip(result, TRANSCRIPT_TOOL_MAX)}]`)
+    }
+  }
+  return `${l[m.role]} (#${m.seq}): ${lines.join('\n')}`
+}
+
+/**
+ * Resume con el modelo actual los mensajes anteriores a los últimos `keepLast` y guarda el
+ * resumen (más el anterior, si había). No borra mensajes. Una herramienta y su resultado viven
+ * en el mismo mensaje, así que el corte nunca los separa. Devuelve el `seq` hasta el que se
+ * resumió, o el valor previo si no había nada que resumir. Si el modelo falla, lanza y no cambia nada.
+ */
+export async function compact(d: CompactionDeps, keepLast = KEEP_LAST): Promise<number> {
+  const state = d.conversation.state()
+  const msgs = pending(d)
+  if (msgs.length < keepLast + 1) return state.summaryUptoSeq
+  const head = msgs.slice(0, msgs.length - keepLast)
+  const uptoSeq = head.at(-1)!.seq
+  const l = LABELS[d.locale]
+  const prompt = [
+    state.summary ? `## ${l.previous}\n${state.summary}` : '',
+    `## ${l.transcript}\n${head.map((m) => render(m, d.locale)).join('\n\n')}`,
+  ]
+    .filter(Boolean)
+    .join('\n\n')
+  const r = await generateText({
+    model: d.model,
+    instructions: SUMMARY_PROMPT[d.locale],
+    prompt,
+    abortSignal: d.signal,
+    maxRetries: 0,
+    providerOptions: d.providerOptions as never,
+  })
+  const summary = r.text.trim()
+  if (summary === '') throw new Error('el modelo devolvió un resumen vacío')
+  d.conversation.saveSummary(summary, uptoSeq)
+  return uptoSeq
+}
