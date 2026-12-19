@@ -133,6 +133,8 @@ export function createEngine(manifest: Manifest, store: VersionStore): Liquid {
     extname: '.html',
     relativeReference: false,
     ownPropertyOnly: true,
+    // Toda salida `{{ }}` se escapa como HTML; `| raw` (último filtro) la deja tal cual.
+    outputEscape: 'escape',
     renderLimit: 2000,
     parseLimit: 1024 * 1024,
     memoryLimit: 50 * 1024 * 1024,
@@ -165,14 +167,31 @@ export async function renderTemplate(ctx: RenderContext, manifest: Manifest, sto
   return String(await engine.render(tpl, { collections: ctx.collections, site: ctx.site, page: { path: urlPath } }))
 }
 
+/**
+ * URL canónica de una página, la que ve la plantilla en `page.path` al servirse y al validarse:
+ * `index.html` → `/`, `a/index.html` → `/a`, `a.html` → `/a`.
+ */
+export function pageUrl(path: string): string {
+  const stem = path.replace(/(^|\/)index\.html?$/i, '').replace(/\.html?$/i, '')
+  return '/' + stem.split('/').map(encodeURIComponent).join('/').replace(/\/$/, '')
+}
+
+/** Caché de HTML renderizado de un nodo, por ruta del manifiesto. */
+export type PageCache = Map<string, PageResult>
+export const PAGE_CACHE_MAX = 500
+
 const sha = (s: string) => createHash('sha256').update(s).digest('hex')
 
 function htmlResult(status: 200 | 404 | 500, body: string): PageResult {
   return { status, body, contentType: MIME.html!, etag: sha(body) }
 }
 
-/** Respuesta para `urlPath` en el nodo: página renderizada, archivo crudo o 404 (con `404.html` si existe). */
-export async function renderPage(node: VNode, store: VersionStore, urlPath: string, site: SiteInfo): Promise<PageResult> {
+/**
+ * Respuesta para `urlPath` en el nodo: página renderizada, archivo crudo o 404 (con `404.html` si existe).
+ * Las páginas reciben `page.path = pageUrl(ruta)`; la de 404 recibe la URL pedida.
+ * Con `cache` (que debe ser de este nodo) las páginas 200 se renderizan una sola vez.
+ */
+export async function renderPage(node: VNode, store: VersionStore, urlPath: string, site: SiteInfo, cache?: PageCache): Promise<PageResult> {
   const manifest = node.manifest
   const path = resolvePath(manifest, urlPath)
   if (path !== null && !isHtml(path)) {
@@ -182,10 +201,18 @@ export async function renderPage(node: VNode, store: VersionStore, urlPath: stri
   const target = path ?? ('404.html' in manifest ? '404.html' : null)
   if (target === null) return { status: 404, body: 'Not found', contentType: MIME.txt!, etag: sha('Not found') }
   const status = path === null ? 404 : 200
+  const cached = status === 200 ? cache?.get(target) : undefined
+  if (cached) return cached
   try {
-    const html = await renderTemplate(renderContext(manifest, store, site), manifest, store, target, urlPath)
-    return htmlResult(status, html)
-  } catch {
+    const html = await renderTemplate(renderContext(manifest, store, site), manifest, store, target, status === 200 ? pageUrl(target) : urlPath)
+    const result = htmlResult(status, html)
+    if (cache && status === 200) {
+      if (cache.size >= PAGE_CACHE_MAX) cache.delete(cache.keys().next().value!)
+      cache.set(target, result)
+    }
+    return result
+  } catch (e) {
+    console.error(`[site] error al renderizar ${target} (nodo ${node.id}): ${e instanceof Error ? e.message : String(e)}`)
     return { status: 500, body: 'Error al renderizar la página', contentType: MIME.txt!, etag: sha(`500:${target}`) }
   }
 }

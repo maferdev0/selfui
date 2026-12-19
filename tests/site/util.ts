@@ -7,6 +7,6 @@ export const SITE = { name: 'Mafer', url: 'https://mafer.dev' }
 export async function commitSite(store: VersionStore, files: Record<string, string>, parentId: string | null = store.draft()?.id ?? null): Promise<VNode> {
   const manifest: Record<string, string> = {}
   for (const [path, content] of Object.entries(files)) manifest[path] = store.putBlob(Buffer.from(content))
-  const fin = await finalizeManifest(store, manifest)
+  const fin = await finalizeManifest(store, manifest, SITE)
   return store.commit({ parentId, manifest: fin.manifest, errors: fin.errors, summary: 'test' })
 }

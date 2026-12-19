@@ -5,12 +5,15 @@ import { Hono, type Context } from 'hono'
 import type { Deps } from '../app.js'
 import { requireSession, type AuthEnv } from '../auth/routes.js'
 import type { VNode } from '../versions/store.js'
-import { isPage, renderPage, type PageResult, type SiteInfo } from './render.js'
+import { isPage, pageUrl, renderPage, PAGE_CACHE_MAX, type PageCache, type PageResult, type SiteInfo } from './render.js'
+import { createPreviewToken, verifyPreviewToken } from './previewToken.js'
 
 const PLACEHOLDER = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'placeholder.html'), 'utf8')
 
 export const SITE_CSP =
-  "default-src 'self'; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'"
+  "default-src 'self'; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'; base-uri 'self'; form-action 'self'"
+/** Vista previa en el origen de admin: documento aislado (origen opaco), sin acceso a la sesión. */
+export const PREVIEW_CSP = `sandbox allow-scripts allow-forms; ${SITE_CSP}`
 
 export function siteInfo(deps: Pick<Deps, 'config' | 'settings'>): SiteInfo {
   return { name: deps.settings.get('siteName'), url: `${deps.config.production ? 'https' : 'http'}://${deps.config.siteHost}` }
@@ -37,12 +40,6 @@ function send(c: Context, r: PageResult, extraHeaders: Record<string, string> = 
 const rawPath = (c: Context) => new URL(c.req.url).pathname
 
 const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
-
-/** URL pública de una página: `index.html` → `/`, `a/index.html` → `/a`, `a.html` → `/a`. */
-function pageUrl(path: string): string {
-  const stem = path.replace(/(^|\/)index\.html?$/i, '').replace(/\.html?$/i, '')
-  return '/' + stem.split('/').map(encodeURIComponent).join('/').replace(/\/$/, '')
-}
 
 function sitemap(node: VNode | null, base: string): string {
   const urls = node ? Object.keys(node.manifest).filter((p) => isPage(p) && p !== '404.html') : []
@@ -74,32 +71,50 @@ export function siteApp(deps: Deps): Hono {
     return serveNode(c, node)
   })
 
+  // HTML renderizado del nodo publicado; se vacía cuando cambia el publicado.
+  let cacheNodeId: string | null = null
+  const cache: PageCache = new Map()
   async function serveNode(c: Context, node: VNode): Promise<Response> {
-    return send(c, await renderPage(node, deps.store, rawPath(c), siteInfo(deps)))
+    if (cacheNodeId !== node.id) {
+      cache.clear()
+      cacheNodeId = node.id
+    }
+    return send(c, await renderPage(node, deps.store, rawPath(c), siteInfo(deps), cache))
   }
   return app
 }
 
-/** Las rutas absolutas del sitio (`href="/a"`) pasan a colgar de la vista previa del nodo. */
-function rewriteForPreview(html: string, nodeId: string): string {
-  return html.replace(/(\s(?:href|src|action)=["']?)\/(?!\/)/gi, `$1/preview/${nodeId}/`)
+/** Las rutas absolutas del sitio (`href="/a"`) pasan a colgar de la vista previa (`prefix`). */
+function rewriteForPreview(html: string, prefix: string): string {
+  return html.replace(/(\s(?:href|src|action)=["']?)\/(?!\/)/gi, `$1${prefix}/`)
 }
 
-/** Host de admin: `GET /preview/:nodeId/*` sirve cualquier nodo, con sesión. */
+/**
+ * Host de admin. `GET /api/preview-token` (con sesión) entrega un token firmado de una hora;
+ * `GET /preview/<token>/<nodeId>/…` sirve cualquier nodo sin mirar la cookie, en un documento
+ * con `sandbox` (sin `allow-same-origin`), así el JS del árbol no puede usar la sesión.
+ * Token inválido o vencido → 404.
+ */
 export function previewApp(deps: Deps): Hono<AuthEnv> {
   const app = new Hono<AuthEnv>()
-  app.use('/preview/*', requireSession(deps))
-  app.get('/preview/:nodeId/*', async (c) => {
+  app.get('/api/preview-token', requireSession(deps), (c) => {
+    c.header('Cache-Control', 'no-store')
+    return c.json(createPreviewToken(deps.masterKey))
+  })
+  app.get('/preview/:token/:nodeId/*', async (c) => {
+    const headers = { 'Content-Security-Policy': PREVIEW_CSP, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+    const notFound = () => c.text('Not found', 404, headers)
+    const token = c.req.param('token')
     const nodeId = c.req.param('nodeId')
+    if (!verifyPreviewToken(deps.masterKey, token)) return notFound()
     const node = deps.store.get(nodeId)
-    if (!node) return c.json({ error: 'not found' }, 404)
-    const prefix = `/preview/${nodeId}`
+    if (!node) return notFound()
+    const prefix = `/preview/${token}/${nodeId}`
     const path = rawPath(c)
-    if (path !== prefix && !path.startsWith(`${prefix}/`)) return c.json({ error: 'not found' }, 404)
-    const rest = path.slice(prefix.length) || '/'
-    const r = await renderPage(node, deps.store, rest, siteInfo(deps))
-    if (typeof r.body === 'string' && r.contentType.startsWith('text/html')) r.body = rewriteForPreview(r.body, nodeId)
-    return send(c, r)
+    if (path !== prefix && !path.startsWith(`${prefix}/`)) return notFound()
+    const r = await renderPage(node, deps.store, path.slice(prefix.length) || '/', siteInfo(deps))
+    const body = typeof r.body === 'string' && r.contentType.startsWith('text/html') ? rewriteForPreview(r.body, prefix) : r.body
+    return send(c, { ...r, body }, headers)
   })
   return app
 }

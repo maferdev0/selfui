@@ -1,8 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { openDb } from '../../src/server/db.js'
 import { Settings } from '../../src/server/settings.js'
 import { VersionStore } from '../../src/server/versions/store.js'
-import { renderPage, resolvePath } from '../../src/server/site/render.js'
+import { PAGE_CACHE_MAX, renderPage, resolvePath, type PageCache } from '../../src/server/site/render.js'
 import { loadCollections } from '../../src/server/site/collections.js'
 import { compileTailwind } from '../../src/server/site/tailwind.js'
 import { commitSite, SITE } from './util.js'
@@ -80,6 +80,41 @@ describe('renderPage', () => {
     const bare = await commitSite(store, { 'index.html': 'x' })
     expect((await renderPage(bare, store, '/nada', SITE)).status).toBe(404)
   })
+  it('escapa la salida por defecto y `raw` la deja tal cual', async () => {
+    const node = await commitSite(store, {
+      'index.html': '{% for n in collections.n.entries %}{{ n.t }}|{{ n.cuerpo | raw }}{% endfor %}',
+      '_collections/n/schema.json': JSON.stringify({ label: 'N', fields: [{ name: 't', type: 'text' }, { name: 'cuerpo', type: 'richtext' }] }),
+      '_collections/n/entries/1.json': JSON.stringify({ t: '<script>alert(1)</script>', cuerpo: '<p>Hola <b>mundo</b></p>' }),
+    })
+    expect(text(await renderPage(node, store, '/', SITE))).toBe('&lt;script&gt;alert(1)&lt;/script&gt;|<p>Hola <b>mundo</b></p>')
+  })
+  it('page.path es la URL canónica de la página', async () => {
+    const node = await commitSite(store, { 'index.html': '{{ page.path }}', 'a.html': '{{ page.path }}', 'b/index.html': '{{ page.path }}' })
+    expect(text(await renderPage(node, store, '/index.html', SITE))).toBe('/')
+    expect(text(await renderPage(node, store, '/a.html', SITE))).toBe('/a')
+    expect(text(await renderPage(node, store, '/b/', SITE))).toBe('/b')
+  })
+  it('un fallo al renderizar responde 500 genérico y lo registra', async () => {
+    const node = store.commit({ parentId: null, manifest: { 'index.html': store.putBlob(Buffer.from("{% render 'falta' %}")) }, summary: 's' })
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      const r = await renderPage(node, store, '/', SITE)
+      expect([r.status, text(r)]).toEqual([500, 'Error al renderizar la página'])
+      expect(spy).toHaveBeenCalledTimes(1)
+      expect(String(spy.mock.calls[0]![0])).toMatch(/index\.html.*falta/)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+  it('la caché de páginas no pasa de 500 entradas', async () => {
+    const node = await commitSite(store, { 'index.html': 'x' })
+    const cache: PageCache = new Map()
+    for (let i = 0; i < PAGE_CACHE_MAX; i++) cache.set(`p${i}.html`, { status: 200, body: '', contentType: 'text/html', etag: '' })
+    await renderPage(node, store, '/', SITE, cache)
+    expect(cache.size).toBe(PAGE_CACHE_MAX)
+    expect(cache.has('p0.html')).toBe(false)
+    expect(cache.has('index.html')).toBe(true)
+  })
   it('sirve archivos no HTML como bytes con su tipo, sin Liquid', async () => {
     const png = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0, 1, 2])
     const node = store.commit({ parentId: null, manifest: { 'img/x.png': store.putBlob(png), 'app.js': store.putBlob(Buffer.from('let a = "{{ x }}"')) }, summary: 's' })
@@ -138,6 +173,15 @@ describe('compileTailwind', () => {
   it('no lee archivos del disco ni carga plugins', async () => {
     for (const input of ['@import "/etc/passwd";', '@import "../package.json";', '@import "tailwindcss";\n@plugin "./x.js";', '@config "./tailwind.config.js";']) {
       await expect(compileTailwind(new Map([['styles.css', Buffer.from(input)]]))).rejects.toThrow()
+    }
+  })
+  it('no importa archivos que no son .css ni de carpetas _…', async () => {
+    for (const [path, input] of [
+      ['_forms/x.json', '@import "./_forms/x.json";'],
+      ['_privado/x.css', '@import "./_privado/x.css";'],
+      ['x.json', '@import "./x.json";'],
+    ]) {
+      await expect(compileTailwind(new Map([['styles.css', Buffer.from(input!)], [path!, Buffer.from('.x { color: red }')]]))).rejects.toThrow()
     }
   })
   it('importa otro css del árbol', async () => {

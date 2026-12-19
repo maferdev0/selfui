@@ -1,4 +1,6 @@
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Liquid } from 'liquidjs'
+import { createPreviewToken } from '../../src/server/site/previewToken.js'
 import { createApp, type Deps } from '../../src/server/app.js'
 import { loginAs, makeDeps } from '../helpers.js'
 import { commitSite } from './util.js'
@@ -13,7 +15,8 @@ beforeEach(() => {
 const pub = (path: string, headers: Record<string, string> = {}) => app.request(path, { headers: { host: 'mafer.dev', ...headers } })
 const admin = (path: string, cookie?: string) => app.request(path, { headers: { host: 'admin.mafer.dev', ...(cookie ? { cookie } : {}) } })
 
-const CSP = "default-src 'self'; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'"
+const CSP =
+  "default-src 'self'; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'; base-uri 'self'; form-action 'self'"
 
 describe('sitio público', () => {
   it('sin publicado sirve el placeholder con 200', async () => {
@@ -55,6 +58,27 @@ describe('sitio público', () => {
     expect(etag).toMatch(/^"[0-9a-f]+"$/)
     expect((await pub('/', { 'if-none-match': etag })).status).toBe(304)
   })
+  it('cachea el HTML del publicado y lo vacía al cambiar de publicado', async () => {
+    const a = await commitSite(deps.store, { 'index.html': 'uno', 'a.html': 'A' })
+    deps.store.publish(a.id)
+    const parse = vi.spyOn(Liquid.prototype, 'parse')
+    try {
+      expect(await (await pub('/')).text()).toBe('uno')
+      expect(await (await pub('/')).text()).toBe('uno')
+      expect(await (await pub('/index.html')).text()).toBe('uno')
+      expect(parse).toHaveBeenCalledTimes(1)
+      await pub('/a')
+      await pub('/a.html')
+      expect(parse).toHaveBeenCalledTimes(2)
+      const b = await commitSite(deps.store, { 'index.html': 'dos' })
+      parse.mockClear()
+      deps.store.publish(b.id)
+      expect(await (await pub('/')).text()).toBe('dos')
+      expect(parse).toHaveBeenCalledTimes(1)
+    } finally {
+      parse.mockRestore()
+    }
+  })
   it('/assets/site.css sirve _derived/site.css con clases usadas en el HTML', async () => {
     const a = await commitSite(deps.store, { 'index.html': '<h1 class="text-3xl font-bold">x</h1>' })
     deps.store.publish(a.id)
@@ -88,29 +112,65 @@ describe('sitio público', () => {
   })
 })
 
+async function previewToken(cookie: string): Promise<string> {
+  const r = await admin('/api/preview-token', cookie)
+  expect(r.status).toBe(200)
+  const body = (await r.json()) as { token: string; expiresAt: number }
+  expect(body.expiresAt).toBeGreaterThan(Date.now() + 59 * 60 * 1000)
+  return body.token
+}
+
 describe('preview', () => {
-  it('preview exige sesión', async () => {
-    const a = await commitSite(deps.store, { 'index.html': 'x' })
-    expect((await admin(`/preview/${a.id}/`)).status).toBe(401)
-    expect((await pub(`/preview/${a.id}/`)).status).toBe(404)
-  })
-  it('sirve cualquier nodo y reescribe rutas absolutas', async () => {
+  it('el token exige sesión y no existe en el host público', async () => {
+    expect((await admin('/api/preview-token')).status).toBe(401)
     const cookie = await loginAs(app, deps)
+    expect((await pub('/api/preview-token', { cookie })).status).toBe(404)
+    const r = await admin('/api/preview-token', cookie)
+    expect(r.headers.get('cache-control')).toBe('no-store')
+  })
+  it('sin token, con token inválido o vencido → 404; la cookie sola no alcanza', async () => {
+    const cookie = await loginAs(app, deps)
+    const a = await commitSite(deps.store, { 'index.html': 'x' })
+    const good = await previewToken(cookie)
+    const expired = createPreviewToken(deps.masterKey, Date.now() - 2 * 60 * 60 * 1000).token
+    const forged = createPreviewToken(Buffer.alloc(32, 2)).token
+    const tampered = good.replace(/^\d+/, (n) => String(Number(n) + 1000))
+    for (const url of [`/preview/${a.id}/`, `/preview/x/${a.id}/`, `/preview/${expired}/${a.id}/`, `/preview/${forged}/${a.id}/`, `/preview/${tampered}/${a.id}/`]) {
+      const r = await admin(url, cookie)
+      expect(r.status, url).toBe(404)
+      expect(await r.text(), url).not.toContain('x</')
+    }
+    expect((await pub(`/preview/${good}/${a.id}/`)).status).toBe(404)
+  })
+  it('con token válido sirve cualquier nodo en sandbox y reescribe rutas absolutas', async () => {
+    const cookie = await loginAs(app, deps)
+    const token = await previewToken(cookie)
     const a = await commitSite(deps.store, { 'index.html': '<link rel="stylesheet" href="/assets/site.css"><a href="/a">a</a><a href="//x.com/">x</a>', 'a.html': 'A' })
     await commitSite(deps.store, { 'index.html': 'otro' })
-    const r = await admin(`/preview/${a.id}/`, cookie)
+    const prefix = `/preview/${token}/${a.id}`
+    const r = await admin(`${prefix}/`)
     expect(r.status).toBe(200)
-    expect(await r.text()).toBe(`<link rel="stylesheet" href="/preview/${a.id}/assets/site.css"><a href="/preview/${a.id}/a">a</a><a href="//x.com/">x</a>`)
-    expect(await (await admin(`/preview/${a.id}`, cookie)).text()).toContain('/preview/')
-    expect(await (await admin(`/preview/${a.id}/a`, cookie)).text()).toBe('A')
-    expect((await admin(`/preview/${a.id}/assets/site.css`, cookie)).status).toBe(200)
-    expect((await admin('/preview/noexiste/', cookie)).status).toBe(404)
+    expect(await r.text()).toBe(`<link rel="stylesheet" href="${prefix}/assets/site.css"><a href="${prefix}/a">a</a><a href="//x.com/">x</a>`)
+    const csp = r.headers.get('content-security-policy')!
+    expect(csp).toMatch(/^sandbox allow-scripts allow-forms;/)
+    expect(csp).not.toContain('allow-same-origin')
+    expect(csp).toContain(CSP)
+    expect(r.headers.get('referrer-policy')).toBe('no-referrer')
+    expect(r.headers.get('cache-control')).toBe('no-store')
+    expect(r.headers.get('set-cookie')).toBeNull()
+    expect(await (await admin(prefix)).text()).toContain(prefix)
+    expect(await (await admin(`${prefix}/a`)).text()).toBe('A')
+    const css = await admin(`${prefix}/assets/site.css`)
+    expect(css.status).toBe(200)
+    expect(css.headers.get('content-security-policy')).toContain('sandbox')
+    expect((await admin(`/preview/${token}/noexiste/`)).status).toBe(404)
   })
   it('rutas _… dan 404 en preview', async () => {
     const cookie = await loginAs(app, deps)
+    const token = await previewToken(cookie)
     const a = await commitSite(deps.store, { 'index.html': 'x', '_partials/h.html': 'p', '_collections/x/schema.json': '{"label":"X","fields":[]}' })
     for (const url of ['/_collections/x/schema.json', '/_partials/h.html']) {
-      expect((await admin(`/preview/${a.id}${url}`, cookie)).status, url).toBe(404)
+      expect((await admin(`/preview/${token}/${a.id}${url}`)).status, url).toBe(404)
     }
   })
 })

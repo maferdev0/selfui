@@ -1,6 +1,6 @@
 import type { Manifest, VersionStore } from '../versions/store.js'
 import { compileTailwind } from './tailwind.js'
-import { isPage, renderContext, renderTemplate, SITE_CSS, type SiteInfo } from './render.js'
+import { isPage, pageUrl, renderContext, renderTemplate, SITE_CSS, type SiteInfo } from './render.js'
 
 const isDerived = (p: string) => p === '_derived' || p.startsWith('_derived/')
 
@@ -12,7 +12,7 @@ const isDerived = (p: string) => p === '_derived' || p.startsWith('_derived/')
 export async function finalizeManifest(
   store: VersionStore,
   manifest: Manifest,
-  site: SiteInfo = { name: '', url: '' },
+  site: SiteInfo,
 ): Promise<{ manifest: Manifest; errors: string[]; warnings: string[] }> {
   const errors: string[] = []
   const warnings: string[] = []
@@ -29,7 +29,7 @@ export async function finalizeManifest(
   const ctx = renderContext(out, store, site, (w) => warnings.push(w))
   for (const path of Object.keys(out).filter(isPage).sort()) {
     try {
-      await renderTemplate(ctx, out, store, path, `/${path}`)
+      await renderTemplate(ctx, out, store, path, pageUrl(path))
     } catch (e) {
       errors.push(`${path}: ${message(e)}`)
     }
