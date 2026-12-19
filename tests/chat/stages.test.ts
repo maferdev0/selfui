@@ -1,6 +1,9 @@
 import { describe, it, expect, beforeEach } from 'vitest'
 import { openDb, type Db } from '../../src/server/db.js'
 import { Conversation, StageError } from '../../src/server/chat/stages.js'
+import { toolsFor } from '../../src/server/chat/tools.js'
+import { Staging } from '../../src/server/tree/staging.js'
+import { makeDeps } from '../helpers.js'
 
 const BRIEF = {
   audience: 'Vecinos del barrio que buscan clases de cerámica',
@@ -71,5 +74,31 @@ describe('Conversation', () => {
     expect(conv.state()).toMatchObject({ runningMessageId: 'm1', lastDraftId: 'n1' })
     conv.setRunning(null)
     expect(conv.state().runningMessageId).toBeNull()
+  })
+})
+
+describe('toolsFor: herramientas por etapa', () => {
+  const names = (stage: 'brief' | 'proposals' | 'build') => {
+    const deps = makeDeps()
+    const staging = new Staging(deps.store, null)
+    try {
+      return Object.keys(toolsFor(stage, { staging, conversation: new Conversation(deps.db), emit: () => {} })).sort()
+    } finally {
+      staging.discard()
+    }
+  }
+
+  it('brief no expone herramientas de escritura', () => {
+    const tools = names('brief')
+    expect(tools).toEqual(expect.not.arrayContaining(['write_file', 'edit_file', 'delete_file', 'create_proposal', 'save_style_guide']))
+    expect(tools).toEqual(['list_files', 'read_file', 'save_brief'])
+  })
+
+  it('proposals solo lee (create_proposal llega con las propuestas)', () => {
+    expect(names('proposals')).toEqual(['list_files', 'read_file'])
+  })
+
+  it('build expone archivos y manual de estilo, no save_brief', () => {
+    expect(names('build')).toEqual(['delete_file', 'edit_file', 'list_files', 'read_file', 'save_style_guide', 'write_file'])
   })
 })
