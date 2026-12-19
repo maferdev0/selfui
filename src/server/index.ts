@@ -7,6 +7,8 @@ import { ensureInstallToken } from './auth/install.js'
 import { loadMasterKey } from './secrets.js'
 import { ProviderKeys } from './llm/keys.js'
 import { VersionStore } from './versions/store.js'
+import { LlmRegistry } from './llm/providers.js'
+import { FakeProvider } from './llm/fake.js'
 
 const config = loadConfig(process.env)
 const db = openDb(config.dataDir)
@@ -19,6 +21,7 @@ const app = createApp({
   masterKey,
   keys: new ProviderKeys(db, masterKey),
   store: new VersionStore(db, config.dataDir, settings),
+  llm: new LlmRegistry({ fake: process.env.SELFUI_FAKE_LLM === '1' ? new FakeProvider() : null }),
 })
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {

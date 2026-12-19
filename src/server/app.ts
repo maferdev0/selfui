@@ -6,16 +6,18 @@ import { hostKind } from './host.js'
 import { createAuthRoutes, originGuard } from './auth/routes.js'
 import { createProviderRoutes, type ProviderKeys } from './llm/keys.js'
 import type { VersionStore } from './versions/store.js'
+import { createModelRoutes, type LlmRegistry } from './llm/providers.js'
 import { previewApp, siteApp } from './site/serve.js'
 import { submissionsApp } from './site/forms.js'
 
-export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys; store: VersionStore }
+export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys; store: VersionStore; llm: LlmRegistry }
 
 function createAdmin(deps: Deps): Hono {
   const admin = new Hono()
   admin.use('*', originGuard(deps.config))
   admin.route('/', createAuthRoutes(deps))
   admin.route('/', createProviderRoutes(deps))
+  admin.route('/', createModelRoutes(deps))
   admin.route('/', previewApp(deps))
   admin.route('/', submissionsApp(deps))
   admin.get('/api/health', (c) => c.json({ ok: true }))

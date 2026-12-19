@@ -1,4 +1,5 @@
 import type { Db } from './db.js'
+import type { CapabilityOverrides } from './llm/capabilities.js'
 
 export interface SettingsMap {
   historyDepth: number
@@ -10,7 +11,7 @@ export interface SettingsMap {
   currentModel: string | null
   currentEffort: 'low' | 'medium' | 'high'
   webSearch: boolean
-  modelOverrides: Record<string, object>
+  modelOverrides: CapabilityOverrides
 }
 
 const DEFAULTS: SettingsMap = {
