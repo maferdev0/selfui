@@ -1,4 +1,4 @@
-import { generateText, isStepCount, streamText, type LanguageModel } from 'ai'
+import { generateText, isStepCount, streamText, type LanguageModel, type Tool } from 'ai'
 import type { Deps } from '../app.js'
 import { getProvider } from '../llm/providers.js'
 import { capabilitiesFor, parseModelRef, type ModelRef } from '../llm/capabilities.js'
@@ -6,6 +6,8 @@ import { effortOptions } from '../llm/effort.js'
 import { finalizeManifest } from '../site/validate.js'
 import { siteInfo } from '../site/serve.js'
 import { ProposalStore } from '../proposals/store.js'
+import { AttachmentStore, attachmentRenderer, checkAttachments, UnknownAttachmentError, UnsupportedAttachmentsError } from '../attachments/store.js'
+import { fetchUrl } from '../web/fetchUrl.js'
 import { Staging } from '../tree/staging.js'
 import { BranchLimitError, ForkDepthError, type Manifest, type VNode } from '../versions/store.js'
 import { Channel } from './channel.js'
@@ -53,6 +55,8 @@ interface ResolvedModel {
   ref: ModelRef
   model: LanguageModel
   providerOptions: Record<string, unknown>
+  /** Búsqueda web nativa del proveedor, si está activada en Ajustes y el proveedor la tiene. */
+  webSearch: Tool | null
 }
 
 interface Turn {
@@ -67,7 +71,8 @@ interface Turn {
 interface TurnSpec {
   /** Mensajes desde este `seq` quedan reemplazados; el borrador vuelve al padre del primer nodo que produjeron. */
   rollbackFromSeq?: number
-  userText?: string
+  /** Mensaje del usuario que abre el turno: adjuntos y texto. */
+  userParts?: Part[]
   opening?: boolean
   /**
    * Cambios de estado que abren el turno, dentro de la misma transacción (si fallan, no queda nada).
@@ -171,6 +176,7 @@ export class Engine {
   readonly messages: MessageStore
   readonly conversation: Conversation
   readonly proposals: ProposalStore
+  readonly attachments: AttachmentStore
   private turn: Turn | null = null
   private compacting = false
 
@@ -178,6 +184,7 @@ export class Engine {
     this.messages = new MessageStore(deps.db)
     this.conversation = new Conversation(deps.db)
     this.proposals = new ProposalStore(deps.db)
+    this.attachments = new AttachmentStore(deps.db, deps.config.dataDir)
     // Un turno que quedó colgado por un reinicio no se retoma: queda detenido.
     this.messages.abortStreaming()
     this.conversation.setRunning(null)
@@ -206,9 +213,24 @@ export class Engine {
     return this.begin(this.resolveModel(), { opening: true })
   }
 
+  /**
+   * Mensaje del usuario con adjuntos opcionales. Antes de abrir el turno: un id inexistente lanza
+   * `UnknownAttachmentError` y un tipo que el modelo no lee, `UnsupportedAttachmentsError`.
+   */
   send(input: { text: string; attachmentIds: string[] }): AsyncIterable<ChatEvent> {
     this.ensureIdle()
-    return this.begin(this.resolveModel(), { userText: input.text })
+    const attachments = [...new Set(input.attachmentIds)].map((id) => {
+      const a = this.attachments.get(id)
+      if (!a) throw new UnknownAttachmentError(id)
+      return a
+    })
+    const model = this.resolveModel()
+    const kinds = attachments.map((a) => a.kind)
+    const check = checkAttachments(kinds, capabilitiesFor(model.ref, this.deps.settings.get('modelOverrides')))
+    if (!check.ok) throw new UnsupportedAttachmentsError(check.unsupported as typeof kinds, [...new Set(kinds)])
+    const parts: Part[] = attachments.map((a) => ({ type: 'attachment', id: a.id }))
+    if (input.text !== '') parts.push({ type: 'text', text: input.text })
+    return this.begin(model, { userParts: parts })
   }
 
   regenerate(messageId: string): AsyncIterable<ChatEvent> {
@@ -224,7 +246,9 @@ export class Engine {
     const target = this.messages.get(messageId)
     if (!target || target.superseded) throw new ConflictError('not_found', 'mensaje inexistente')
     if (target.role !== 'user') throw new ConflictError('invalid_target', 'solo se editan mensajes del usuario')
-    return this.begin(this.resolveModel(), { rollbackFromSeq: target.seq, userText: text })
+    // Se edita el texto; los adjuntos del mensaje se conservan.
+    const kept = target.parts.filter((p) => p.type === 'attachment')
+    return this.begin(this.resolveModel(), { rollbackFromSeq: target.seq, userParts: [...kept, { type: 'text', text }] })
   }
 
   /**
@@ -297,7 +321,18 @@ export class Engine {
   }
 
   private compactionDeps(model: ResolvedModel, excludeId?: string, signal?: AbortSignal): CompactionDeps {
-    return { messages: this.messages, conversation: this.conversation, model: model.model, providerOptions: model.providerOptions, locale: this.locale, excludeId, signal }
+    const caps = capabilitiesFor(model.ref, this.deps.settings.get('modelOverrides'))
+    const render = attachmentRenderer(this.attachments, caps, this.locale)
+    return {
+      messages: this.messages,
+      conversation: this.conversation,
+      model: model.model,
+      providerOptions: model.providerOptions,
+      locale: this.locale,
+      excludeId,
+      signal,
+      attachmentParts: render,
+    }
   }
 
   /** Detiene el turno en curso; true si había uno. */
@@ -339,6 +374,7 @@ export class Engine {
       ref: ref as ModelRef,
       model: provider.languageModel(parsed.id),
       providerOptions: effortOptions(ref as ModelRef, this.deps.settings.get('currentEffort'), this.deps.settings.get('modelOverrides')),
+      webSearch: this.deps.settings.get('webSearch') ? provider.webSearchTool(parsed.id) : null,
     }
   }
 
@@ -399,7 +435,7 @@ export class Engine {
       if (opened?.note) notes.push(opened.note)
 
       for (const text of notes) this.messages.insert({ role: 'system', parts: [{ type: 'text', text }], status: 'complete' })
-      if (spec.userText !== undefined) this.messages.insert({ role: 'user', parts: [{ type: 'text', text: spec.userText }], status: 'complete' })
+      if (spec.userParts !== undefined) this.messages.insert({ role: 'user', parts: spec.userParts, status: 'complete' })
       const assistant = this.messages.insert({ role: 'assistant', parts: [], status: 'streaming', model: model.ref })
       this.conversation.setRunning(assistant.id)
       const startDraftId = store.draft()?.id ?? null
@@ -448,11 +484,22 @@ export class Engine {
       const cdeps = this.compactionDeps(model, turn.messageId, signal)
       await this.compactIfNeeded(cdeps, model.ref, instructions, emit)
       if (signal.aborted) throw signal.reason
+      const tools = toolsFor(stage, {
+        staging,
+        conversation: this.conversation,
+        emit,
+        store,
+        site: siteInfo(this.deps),
+        proposals: this.proposals,
+        attachments: this.attachments,
+        fetchUrl,
+      })
+      if (model.webSearch) tools.web_search = model.webSearch
       const result = streamText({
         model: model.model,
         instructions,
         messages: contextFor(cdeps),
-        tools: toolsFor(stage, { staging, conversation: this.conversation, emit, store, site: siteInfo(this.deps), proposals: this.proposals }),
+        tools,
         stopWhen: isStepCount(MAX_STEPS),
         abortSignal: signal,
         providerOptions: model.providerOptions as never,

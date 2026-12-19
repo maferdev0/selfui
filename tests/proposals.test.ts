@@ -80,7 +80,7 @@ describe('create_proposal', () => {
     toProposals()
     fake.script([{ text: 'Ok.' }])
     await collect(deps.engine.send({ text: 'hola', attachmentIds: [] }))
-    expect(toolNames(fake.calls.length - 1)).toEqual(['create_proposal', 'list_files', 'read_file'])
+    expect(toolNames(fake.calls.length - 1)).toEqual(['create_proposal', 'fetch_url', 'list_files', 'read_file'])
 
     deps.engine.conversation.setStage('build')
     fake.script([{ text: 'Ok.' }])

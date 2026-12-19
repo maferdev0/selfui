@@ -6,13 +6,21 @@ import { BusyError, ConflictError, NoModelError } from './engine.js'
 import type { ChatEvent } from './messages.js'
 import { BranchLimitError, ForkDepthError } from '../versions/store.js'
 import { StageError } from './stages.js'
+import { checkAttachments, UnknownAttachmentError, UnsupportedAttachmentsError } from '../attachments/store.js'
+import { listAllModels } from '../llm/providers.js'
+import type { ModelRef } from '../llm/capabilities.js'
+
+/** Modelos sugeridos cuando el actual no lee un adjunto: visibles y que leen todos los tipos del mensaje. */
+export const MAX_SUGGESTED_MODELS = 3
 
 export const PING_MS = 15_000
 
-const sendBody = z.object({
-  text: z.string().trim().min(1).max(100_000),
-  attachmentIds: z.array(z.string().max(100)).max(20).default([]),
-})
+const sendBody = z
+  .object({
+    text: z.string().trim().max(100_000),
+    attachmentIds: z.array(z.string().max(100)).max(20).default([]),
+  })
+  .refine((b) => b.text !== '' || b.attachmentIds.length > 0, 'hace falta texto o un adjunto')
 const editBody = z.object({ text: z.string().trim().min(1).max(100_000) })
 const pageQuery = z.object({
   before: z.coerce.number().int().positive().optional(),
@@ -66,7 +74,7 @@ export function startFailure(c: Context, e: unknown): Response {
   throw e
 }
 
-export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine'>, opts: { pingMs?: number } = {}): Hono<AuthEnv> {
+export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine' | 'keys' | 'settings' | 'llm'>, opts: { pingMs?: number } = {}): Hono<AuthEnv> {
   const { engine } = deps
   const pingMs = opts.pingMs ?? PING_MS
   const routes = new Hono<AuthEnv>()
@@ -83,7 +91,19 @@ export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine'>, opts: { ping
   routes.post('/api/chat/send', async (c) => {
     const body = sendBody.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: 'invalid input' }, 400)
-    return stream(c, () => engine.send(body.data))
+    try {
+      return sseResponse(engine.send(body.data), pingMs)
+    } catch (e) {
+      if (e instanceof UnknownAttachmentError) return c.json({ error: 'unknown_attachment' }, 400)
+      if (e instanceof UnsupportedAttachmentsError) {
+        const suggestedModels: ModelRef[] = (await listAllModels(deps))
+          .filter((m) => !m.hidden && checkAttachments(e.kinds, m.caps).ok)
+          .slice(0, MAX_SUGGESTED_MODELS)
+          .map((m) => m.ref)
+        return c.json({ error: 'unsupported_attachments', unsupported: e.unsupported, suggestedModels }, 422)
+      }
+      return startFailure(c, e)
+    }
   })
 
   routes.post('/api/chat/start', (c) => stream(c, () => engine.start()))

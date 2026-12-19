@@ -1,6 +1,6 @@
-import { generateText, type LanguageModel, type ModelMessage } from 'ai'
+import { generateText, type FilePart, type LanguageModel, type ModelMessage, type TextPart } from 'ai'
 import type { Conversation } from './stages.js'
-import { toModelMessages, type Message, type MessageStore, type Part } from './messages.js'
+import { toModelMessages, type AttachmentParts, type Message, type MessageStore, type Part } from './messages.js'
 import type { Locale } from './prompt.js'
 
 /** Por encima de esta fracción de la ventana de contexto se compacta. */
@@ -19,7 +19,12 @@ export interface CompactionDeps {
   /** Mensaje del turno en curso (aún vacío): ni se resume ni cuenta. */
   excludeId?: string
   signal?: AbortSignal
+  /** Partes de un adjunto; `full` falso pide solo el marcador. Sin esto, los adjuntos se omiten. */
+  attachmentParts?: (id: string, full: boolean) => (TextPart | FilePart)[]
 }
+
+/** Los adjuntos de los últimos mensajes (y del último del usuario) viajan completos; los anteriores, como marcador. */
+export const FULL_ATTACHMENT_MESSAGES = 6
 
 export const textTokens = (text: string): number => Math.ceil(text.length / CHARS_PER_TOKEN)
 
@@ -71,9 +76,18 @@ const SUMMARY_NOTE: Record<Locale, (s: string) => string> = {
  * Historial para el modelo (el prompt de sistema va aparte, en `instructions`): el resumen como
  * primer mensaje y los mensajes vigentes posteriores al último resumido.
  */
-export function contextFor(d: Pick<CompactionDeps, 'messages' | 'conversation' | 'locale' | 'excludeId'>): ModelMessage[] {
+export function contextFor(d: Pick<CompactionDeps, 'messages' | 'conversation' | 'locale' | 'excludeId' | 'attachmentParts'>): ModelMessage[] {
   const { summary } = d.conversation.state()
-  const out = toModelMessages(pending(d))
+  const msgs = pending(d)
+  const parts = d.attachmentParts
+  let render: AttachmentParts | undefined
+  if (parts) {
+    const full = new Set(msgs.slice(-FULL_ATTACHMENT_MESSAGES).map((m) => m.id))
+    const lastUser = msgs.findLast((m) => m.role === 'user')
+    if (lastUser) full.add(lastUser.id)
+    render = (id, m) => parts(id, full.has(m.id))
+  }
+  const out = toModelMessages(msgs, render)
   return summary ? [{ role: 'user', content: SUMMARY_NOTE[d.locale](summary) }, ...out] : out
 }
 

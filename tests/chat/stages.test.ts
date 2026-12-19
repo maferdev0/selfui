@@ -83,7 +83,7 @@ describe('toolsFor: herramientas por etapa', () => {
     const deps = makeDeps()
     const staging = new Staging(deps.store, null)
     try {
-      return Object.keys(toolsFor(stage, { staging, conversation: new Conversation(deps.db), emit: () => {}, store: deps.store, site: SITE, proposals: deps.engine.proposals })).sort()
+      return Object.keys(toolsFor(stage, { staging, conversation: new Conversation(deps.db), emit: () => {}, store: deps.store, site: SITE, proposals: deps.engine.proposals, attachments: deps.engine.attachments, fetchUrl: async () => ({ finalUrl: '', title: '', text: '' }) })).sort()
     } finally {
       staging.discard()
     }
@@ -92,14 +92,14 @@ describe('toolsFor: herramientas por etapa', () => {
   it('brief no expone herramientas de escritura', () => {
     const tools = names('brief')
     expect(tools).toEqual(expect.not.arrayContaining(['write_file', 'edit_file', 'delete_file', 'create_proposal', 'save_style_guide']))
-    expect(tools).toEqual(['list_files', 'read_file', 'save_brief'])
+    expect(tools).toEqual(['fetch_url', 'list_files', 'read_file', 'save_brief'])
   })
 
   it('proposals lee y crea propuestas, sin escribir el sitio', () => {
-    expect(names('proposals')).toEqual(['create_proposal', 'list_files', 'read_file'])
+    expect(names('proposals')).toEqual(['create_proposal', 'fetch_url', 'list_files', 'read_file'])
   })
 
   it('build expone archivos y manual de estilo, no save_brief', () => {
-    expect(names('build')).toEqual(['delete_file', 'edit_file', 'list_files', 'read_file', 'save_style_guide', 'write_file'])
+    expect(names('build')).toEqual(['delete_file', 'edit_file', 'fetch_url', 'list_files', 'read_file', 'save_style_guide', 'use_attachment', 'write_file'])
   })
 })

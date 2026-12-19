@@ -66,7 +66,7 @@ describe('start', () => {
     expect(msgs.map((m) => m.role)).toEqual(['system', 'assistant'])
     expect(msgs[1]).toMatchObject({ status: 'complete', model: 'fake:basic', parts: [{ type: 'text', text: 'Hola. ¿Para quién es el sitio?' }] })
     expect(done).toEqual({ type: 'done', messageId: msgs[1]!.id })
-    expect(fake.calls[0]!.tools?.map((t) => t.name).sort()).toEqual(['list_files', 'read_file', 'save_brief'])
+    expect(fake.calls[0]!.tools?.map((t) => t.name).sort()).toEqual(['fetch_url', 'list_files', 'read_file', 'save_brief'])
     expect(promptOf(0)).toContain('Etapa actual: brief')
     expect(fake.calls[0]!.providerOptions).toMatchObject({ fake: { effort: 'medium' } })
     expect(engine.running).toBeNull()

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import type { AssistantContent, JSONValue, ModelMessage, ToolResultPart } from 'ai'
+import type { AssistantContent, FilePart, JSONValue, ModelMessage, TextPart, ToolResultPart } from 'ai'
 import type { Db } from '../db.js'
 import type { VNode } from '../versions/store.js'
 import type { ProposalSummary } from '../proposals/store.js'
@@ -127,15 +127,24 @@ const textOf = (parts: Part[]) =>
     .map((p) => p.text)
     .join('')
 
+/** Partes con que un adjunto llega al modelo (el mensaje que lo contiene va como segundo argumento). */
+export type AttachmentParts = (id: string, message: Message) => (TextPart | FilePart)[]
+
 /**
  * Historial para el modelo. Las notas de sistema viajan como mensajes de usuario marcados;
  * el razonamiento no se reenvía; una herramienta cortada sin resultado vuelve como error.
+ * Los adjuntos de un mensaje de usuario van antes de su texto, según `attachment` (sin él, se omiten).
  */
-export function toModelMessages(messages: Message[]): ModelMessage[] {
+export function toModelMessages(messages: Message[], attachment?: AttachmentParts): ModelMessage[] {
   const out: ModelMessage[] = []
   for (const m of messages) {
     if (m.role === 'user' || m.role === 'system') {
       const text = textOf(m.parts)
+      const files = m.role === 'user' && attachment ? m.parts.flatMap((p) => (p.type === 'attachment' ? attachment(p.id, m) : [])) : []
+      if (files.length > 0) {
+        out.push({ role: 'user', content: text === '' ? files : [...files, { type: 'text', text }] })
+        continue
+      }
       if (text === '') continue
       out.push({ role: 'user', content: m.role === 'system' ? `<system-note>\n${text}\n</system-note>` : text })
       continue

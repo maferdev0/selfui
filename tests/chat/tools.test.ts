@@ -25,7 +25,18 @@ beforeEach(() => {
   conv = new Conversation(deps.db)
   events = []
   staging = new Staging(deps.store, null)
-  ctx = { staging, conversation: conv, emit: (e) => events.push(e), store: deps.store, site: SITE, proposals: deps.engine.proposals }
+  ctx = {
+    staging,
+    conversation: conv,
+    emit: (e) => events.push(e),
+    store: deps.store,
+    site: SITE,
+    proposals: deps.engine.proposals,
+    attachments: deps.engine.attachments,
+    fetchUrl: async () => {
+      throw new Error('sin red en los tests')
+    },
+  }
 })
 afterEach(() => {
   for (const s of activeStagings()) s.discard()
