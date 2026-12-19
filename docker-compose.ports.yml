@@ -1,0 +1,8 @@
+# Opcional: publica el puerto del contenedor en el host, para cuando el proxy inverso corre fuera de
+# Docker (Caddy o nginx instalados en el servidor) o para probar en tu máquina.
+#   docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d --build
+# Por defecto solo escucha en 127.0.0.1: desde afuera se entra por el proxy, no directo.
+services:
+  selfui:
+    ports:
+      - "${SELFUI_BIND:-127.0.0.1}:${SELFUI_PORT:-3000}:3000"

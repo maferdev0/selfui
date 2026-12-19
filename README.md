@@ -6,16 +6,29 @@ que se arma el sitio. La conversación pasa siempre por un brief y por propuesta
 desarrollar, y cada cambio queda como versión en un árbol con deshacer, rehacer y ramas. Lo que ve
 el público cambia solo cuando vos publicás una versión desde la consola.
 
-## Puesta en marcha en Coolify
+## Puesta en marcha
 
-1. Cloná este repositorio y subilo a un repositorio propio en GitHub.
+selfui no depende de ningún proveedor de hosting: es una imagen de Docker con un volumen. Corre
+igual en un VPS con Linux, en Windows o macOS con Docker Desktop, o en cualquier plataforma que
+construya un `Dockerfile` o despliegue un `docker-compose.yml` (Coolify, Portainer, Dokploy,
+CapRover y similares). Lo que necesita, esté donde esté:
+
+- Docker (con Compose, si usás el `docker-compose.yml`).
+- Dos nombres de dominio que apunten al mismo contenedor: el del sitio y el de la consola.
+- Un proxy inverso con HTTPS delante que reenvíe los dos dominios al puerto 3000 del contenedor
+  **sin cambiar el encabezado `Host`**: selfui decide si muestra el sitio o la consola según ese
+  encabezado. Puede ser el proxy de tu plataforma o uno tuyo (Caddy, nginx, Traefik, un túnel).
+- Un volumen persistente montado en `/data`.
+
+Los pasos:
+
+1. Cloná este repositorio y subilo a un repositorio propio.
 2. Creá los registros DNS (ver [DNS](#dns)).
-3. En Coolify, creá un recurso desde ese repositorio con el build pack **Docker Compose**
-   (archivo `docker-compose.yml` en la raíz).
-4. Asigná los dos dominios al servicio `selfui`, puerto 3000 (ver [Coolify](#coolify)).
+3. Desplegá el contenedor con el método que prefieras (ver [Formas de desplegar](#formas-de-desplegar)).
+4. Hacé que el proxy mande los dos dominios al puerto 3000 del contenedor, con HTTPS.
 5. Cargá las variables de entorno: `SITE_HOST` y `SELFUI_SECRET` son obligatorias (ver
    [Variables](#variables)).
-6. Desplegá y buscá en los logs del servicio la clave de instalación (ver
+6. Arrancá y buscá en los logs del contenedor la clave de instalación (ver
    [La clave de instalación](#la-clave-de-instalación)).
 7. Abrí `https://admin.<dominio>`, pegá la clave y creá tu usuario y contraseña. Después la
    consola pide al menos una clave de proveedor (OpenAI, Anthropic o Google), el modelo para la
@@ -24,9 +37,13 @@ el público cambia solo cuando vos publicás una versión desde la consola.
    pidiendo cambios y, cuando una versión te convence, la publicás. Hasta entonces el dominio
    público muestra una página "En construcción".
 
+Usá siempre `https://` para la consola. La imagen corre en modo producción y ahí la cookie de
+sesión lleva `Secure`: por HTTP no se puede mantener la sesión (la única excepción práctica es
+`http://admin.localhost` en Chrome, ver [Desarrollo local](#desarrollo-local)).
+
 ### DNS
 
-Dos registros `A` hacia la IP del servidor de Coolify:
+Dos registros `A` hacia la IP del servidor:
 
 | Nombre          | Tipo | Valor           |
 | --------------- | ---- | --------------- |
@@ -36,22 +53,78 @@ Dos registros `A` hacia la IP del servidor de Coolify:
 Si usás IPv6, lo mismo con registros `AAAA`. Si definís `ADMIN_HOST` con otro nombre, el segundo
 registro es para ese nombre.
 
-### Coolify
+### Formas de desplegar
 
-- Build pack: **Docker Compose**. Coolify construye la imagen con el `Dockerfile` del repositorio.
-- Dominios del servicio `selfui`, los dos en el mismo campo, separados por coma y con el puerto
-  interno al final:
+**Docker Compose, con un proxy en la misma red de Docker.** Es el `docker-compose.yml` tal cual:
+no publica puertos en el host y deja el 3000 a la vista de los demás contenedores. Sirve cuando el
+proxy también es un contenedor (el de la plataforma, o un Traefik o Caddy tuyos).
 
-  ```
-  https://mafer.dev:3000,https://admin.mafer.dev:3000
-  ```
+```sh
+cp .env.example .env      # completá SITE_HOST y SELFUI_SECRET
+docker compose up -d --build
+docker compose logs selfui   # acá sale la clave de instalación
+```
 
-  El `:3000` le indica al proxy de Coolify a qué puerto del contenedor ir; los visitantes entran por
-  HTTPS normal. El compose no publica puertos en el host (`expose`, no `ports`) a propósito: el
-  tráfico entra por el proxy.
-- Usá `https://`. En producción la cookie de sesión lleva `Secure`: por HTTP no se puede entrar a
-  la consola.
-- El volumen `selfui-data` (montado en `/data`) lo crea Coolify a partir del compose.
+**Docker Compose, publicando el puerto en el host.** Para cuando el proxy está instalado fuera de
+Docker (Caddy o nginx en el servidor) o para probar en tu máquina. `docker-compose.ports.yml`
+publica el contenedor en `127.0.0.1:3000`; se cambia con `SELFUI_BIND` y `SELFUI_PORT`.
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d --build
+```
+
+**Solo con el Dockerfile.** Sin Compose, o en una plataforma que construye la imagen y nada más:
+
+```sh
+docker build -t selfui .
+docker run -d --name selfui --restart unless-stopped \
+  -e SITE_HOST=mafer.dev -e SELFUI_SECRET=... -e TRUST_PROXY_HOPS=1 \
+  -v selfui-data:/data -p 127.0.0.1:3000:3000 selfui
+```
+
+En PowerShell, escribí el comando en una sola línea (sin las `\`).
+
+**Plataformas con panel.** Indicales el repositorio y el `docker-compose.yml` (o el `Dockerfile`),
+cargá las variables en su pantalla de variables de entorno, asigná los dos dominios al servicio
+`selfui` en el puerto 3000 y asegurate de que el volumen de `/data` sea persistente. Hay notas
+puntuales para [Coolify](#coolify) más abajo.
+
+La imagen corre como usuario sin privilegios, trae un `HEALTHCHECK` contra `/_health` y solo
+escribe en `/data`.
+
+### El proxy inverso
+
+Dos ejemplos mínimos con el puerto publicado en `127.0.0.1:3000`. Cualquier otro proxy sirve si
+cumple lo mismo: HTTPS, el `Host` original y `X-Forwarded-For` con la IP de quien se conectó.
+
+Caddy (pide los certificados solo):
+
+```
+mafer.dev, admin.mafer.dev {
+    reverse_proxy 127.0.0.1:3000
+}
+```
+
+nginx (los certificados van aparte, por ejemplo con certbot):
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name mafer.dev admin.mafer.dev;
+    # ssl_certificate / ssl_certificate_key ...
+    client_max_body_size 50m;          # adjuntos del chat
+    location / {
+        proxy_pass http://127.0.0.1:3000;
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_http_version 1.1;
+        proxy_buffering off;           # la respuesta del chat llega en streaming
+        proxy_read_timeout 1h;
+    }
+}
+```
+
+Estos dos ejemplos no se probaron en un servidor real; siguen la documentación de cada proxy.
 
 ### Variables
 
@@ -60,12 +133,17 @@ registro es para ese nombre.
 | `SITE_HOST`        | sí          | Dominio público, sin protocolo ni puerto: `mafer.dev`. |
 | `SELFUI_SECRET`    | sí          | Clave maestra. Cifra las claves de los proveedores (AES-256-GCM) y firma los enlaces de vista previa. |
 | `ADMIN_HOST`       | no          | Dominio de la consola. Vacío: `admin.<SITE_HOST>`. |
-| `TRUST_PROXY_HOPS` | no          | Cuántos proxies hay delante del contenedor. Por defecto `1`. |
+| `TRUST_PROXY_HOPS` | no          | Cuántos proxies inversos hay delante del contenedor. Por defecto `1`. |
+| `SELFUI_BIND`, `SELFUI_PORT` | no | Solo con `docker-compose.ports.yml`: dónde se publica el puerto en el host. Por defecto `127.0.0.1` y `3000`. |
 
-`SELFUI_SECRET` tiene que ser larga y aleatoria. Generala así:
+`SELFUI_SECRET` tiene que ser larga y aleatoria. Generala con cualquiera de estas:
 
 ```sh
 openssl rand -hex 32
+```
+
+```sh
+docker run --rm node:22-bookworm-slim node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
 ```
 
 No la cambies nunca después del primer arranque: las claves de proveedores guardadas se cifraron
@@ -73,7 +151,7 @@ con ella y con otra ya no se pueden leer: Ajustes las marca como ilegibles y hay
 cargarlas (los modelos de los demás proveedores siguen disponibles mientras tanto). Cambiarla
 también invalida los enlaces de vista previa abiertos, y los envíos de formularios que lleguen
 después guardan la IP con otro hash, que ya no se puede comparar con el de los envíos anteriores.
-Guardala también fuera de Coolify.
+Guardala también fuera del servidor.
 
 `TRUST_PROXY_HOPS` define de dónde sale la IP del visitante para los límites de intentos (acceso,
 clave de instalación y envíos de formularios). Cada proxy agrega a la derecha de
@@ -81,34 +159,33 @@ clave de instalación y envíos de formularios). Cada proxy agrega a la derecha 
 `TRUST_PROXY_HOPS` contando desde la derecha, e ignora lo que haya escrito el propio visitante a
 la izquierda.
 
-- `1`: el valor recomendado. Con el proxy de Coolify (Traefik) delante es la IP de quien se
-  conectó a Traefik.
+- `1`: un proxy inverso delante (lo habitual). Es la IP de quien se conectó a ese proxy.
 - `0`: no hay proxy; vale la dirección de la conexión y `X-Forwarded-For` se ignora.
-- `2`: solo si hay una CDN delante de Coolify (por ejemplo Cloudflare con el proxy activado)
-  **y** configuraste el Traefik de Coolify para confiar en ella.
+- `2` o más: solo si hay otro salto delante de tu proxy (por ejemplo una CDN como Cloudflare con
+  el proxy activado) **y** tu proxy está configurado para confiar en ese salto y conservar su
+  `X-Forwarded-For`.
 
-Por qué `2` necesita esa configuración: tal como lo genera Coolify, Traefik no tiene
-`forwardedHeaders.trustedIPs` ni `forwardedHeaders.insecure`, así que descarta el
-`X-Forwarded-For` que le llega y manda uno nuevo con una sola entrada: la dirección de quien se le
-conectó. Detrás de una CDN esa dirección es la del nodo de la CDN.
+Por qué `2` necesita esa configuración: muchos proxies, si no se les dice en quién confiar,
+descartan el `X-Forwarded-For` que reciben y mandan uno nuevo con una sola entrada (Traefik y
+Caddy lo hacen así por defecto). Detrás de una CDN, esa entrada es la dirección del nodo de la CDN.
 
 - Con `1` y una CDN sin configurar, el cupo de intentos es por nodo de la CDN: grueso (los
   visitantes que entran por el mismo nodo lo comparten), pero nadie lo puede eludir.
-- Con `2` y una CDN sin configurar, el encabezado tiene una sola entrada, selfui usa la dirección
-  de la conexión (la del propio Traefik) y **todos** los visitantes comparten un cupo: con 5
-  intentos fallidos cualquiera te deja sin poder entrar durante 15 minutos. No lo hagas.
-- Para usar `2`, agregá en la configuración del proxy de Coolify los rangos de IP de la CDN en
-  `--entrypoints.http.forwardedHeaders.trustedIPs` y `--entrypoints.https.forwardedHeaders.trustedIPs`
-  (no uses `forwardedHeaders.insecure`). Además, que la CDN sea el único camino al servidor (por
-  ejemplo, con un firewall que solo deje entrar sus rangos): los pedidos que llegan directo no
-  vienen de una IP de confianza y comparten un mismo cupo.
+- Con `2` y un encabezado de una sola entrada, selfui usa la dirección de la conexión (la del
+  propio proxy) y **todos** los visitantes comparten un cupo: con 5 intentos fallidos cualquiera
+  te deja sin poder entrar durante 15 minutos. No lo hagas.
+- Para usar `2`, configurá en tu proxy los rangos de IP de la CDN como de confianza (en Traefik,
+  `forwardedHeaders.trustedIPs` en cada entrypoint, nunca `forwardedHeaders.insecure`; en Caddy,
+  `trusted_proxies`; en nginx, `set_real_ip_from`). Además, que la CDN sea el único camino al
+  servidor (por ejemplo, con un firewall que solo deje entrar sus rangos).
 
 Va de 0 a 5; un valor fuera de rango hace que el proceso no arranque.
 
 ### La clave de instalación
 
-Mientras no haya usuario, cada arranque del contenedor genera una clave nueva y la imprime en los
-logs del servicio (en Coolify, los logs del contenedor `selfui`), en un recuadro:
+Mientras no haya usuario, cada arranque del contenedor genera una clave nueva y la imprime en sus
+logs (`docker compose logs selfui`, `docker logs selfui` o la pantalla de logs de tu plataforma),
+en un recuadro:
 
 ```
 +------------------------------------------------------------------+
@@ -121,11 +198,37 @@ logs del servicio (en Coolify, los logs del contenedor `selfui`), en un recuadro
 ```
 
 - Solo vale la última clave impresa: al reiniciar, la anterior deja de servir.
-- Si perdiste los logs antes de instalar, reiniciá o volvé a desplegar el servicio y usá la clave
-  nueva.
+- Si perdiste los logs antes de instalar, reiniciá el contenedor y usá la clave nueva.
 - Una vez creado el usuario la clave queda invalidada y no se imprime más. No hay recuperación de
   contraseña: la contraseña se cambia desde Ajustes con la sesión abierta.
 - El acceso y la instalación admiten 5 intentos cada 15 minutos por IP.
+
+### Coolify
+
+Notas propias de Coolify; nada de selfui depende de él.
+
+- Build pack: **Docker Compose**, con el `docker-compose.yml` de la raíz.
+- Dominios del servicio `selfui`, los dos en el mismo campo, separados por coma y con el puerto
+  interno al final:
+
+  ```
+  https://mafer.dev:3000,https://admin.mafer.dev:3000
+  ```
+
+  El `:3000` le indica al proxy de Coolify a qué puerto del contenedor ir; los visitantes entran por
+  HTTPS normal.
+- Las variables obligatorias van como `${VAR:?}` sin texto después de `:?` a propósito: Coolify
+  tomaría ese texto como valor inicial.
+- `TRUST_PROXY_HOPS=1`. Tal como lo genera Coolify, su Traefik no tiene
+  `forwardedHeaders.trustedIPs`, así que para usar `2` detrás de una CDN hay que agregar los rangos
+  de la CDN en `--entrypoints.http.forwardedHeaders.trustedIPs` y
+  `--entrypoints.https.forwardedHeaders.trustedIPs` en la configuración del proxy.
+- El volumen puede quedar con un prefijo en el nombre (`docker volume ls | grep selfui-data`).
+- Si la red de Docker de Coolify no tiene IPv6, los visitantes que llegan por IPv6 aparecen con
+  una IP interna (`172.x.0.1`) y comparten el cupo de intentos. La documentación de Coolify
+  explica cómo recrear esa red con IPv6.
+
+Esto sale de la documentación y del código de Coolify; no se probó en una instalación real.
 
 ## Copias de seguridad
 
@@ -138,19 +241,21 @@ Todo el estado está en el volumen `selfui-data` (`/data` dentro del contenedor)
 - `secret.key`: solo si arrancó alguna vez sin `SELFUI_SECRET`.
 
 La copia de seguridad es copiar el volumen entero. Para que la base quede consistente, detené el
-servicio antes de copiar. Por ejemplo, en el servidor:
+contenedor antes de copiar. Por ejemplo:
 
 ```sh
-docker volume ls | grep selfui-data     # el nombre real puede llevar un prefijo de Coolify
+docker volume ls     # buscá el volumen: Compose y algunas plataformas le agregan un prefijo
 docker run --rm -v <volumen>:/data:ro -v "$PWD":/backup busybox tar czf /backup/selfui-data.tgz -C /data .
 ```
 
-Guardá `SELFUI_SECRET` junto con la copia: sin ella las claves de proveedores no se pueden leer.
+En PowerShell, `"$PWD"` se escribe `"${PWD}"`. Guardá `SELFUI_SECRET` junto con la copia: sin ella
+las claves de proveedores no se pueden leer.
 
 ## Actualizar
 
-Traé los cambios de este repositorio al tuyo y volvé a desplegar en Coolify. Las migraciones de la
-base corren solas al arrancar. El volumen no se toca.
+Traé los cambios de este repositorio al tuyo y volvé a construir y arrancar (`docker compose up -d
+--build`, o el botón de redesplegar de tu plataforma). Las migraciones de la base corren solas al
+arrancar. El volumen no se toca.
 
 ## Desarrollo local
 
@@ -216,6 +321,3 @@ Las pruebas de punta a punta compilan la consola y levantan sus propios servidor
 - Los PDF pueden no verse dentro de la vista previa, que corre en un iframe aislado (sandbox).
 - Publicar es siempre una acción tuya desde la consola; el modelo no tiene ninguna herramienta
   para publicar.
-- Si la red de Docker de Coolify no tiene IPv6, los visitantes que llegan por IPv6 aparecen con
-  una IP interna (`172.x.0.1`) y comparten el cupo de intentos. La documentación de Coolify
-  explica cómo recrear esa red con IPv6.
