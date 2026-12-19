@@ -1,7 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { generateText } from 'ai'
 import { createApp } from '../src/server/app.js'
-import { testRoutesEnabled } from '../src/server/testRoutes.js'
+import { fakeProviderFromEnv, testRoutesEnabled } from '../src/server/testRoutes.js'
+import { FakeProvider } from '../src/server/llm/fake.js'
 import { loadConfig } from '../src/server/config.js'
 import { LlmRegistry } from '../src/server/llm/providers.js'
 import { makeDeps, loginAs } from './helpers.js'
@@ -58,5 +59,17 @@ describe('testRoutesEnabled (guarda de index.ts)', () => {
     expect(testRoutesEnabled({ SELFUI_FAKE_LLM: '1' }, dev)).toBe(true)
     expect(testRoutesEnabled({}, dev)).toBe(false)
     expect(testRoutesEnabled({ SELFUI_FAKE_LLM: 'true' }, dev)).toBe(false)
+  })
+})
+
+describe('fakeProviderFromEnv (proveedor simulado de index.ts)', () => {
+  const dev = loadConfig({ SITE_HOST: 'mafer.dev' })
+  const prod = loadConfig({ SITE_HOST: 'mafer.dev', NODE_ENV: 'production' })
+  it('en producción no hay proveedor simulado aunque se pida', () => {
+    expect(fakeProviderFromEnv({ SELFUI_FAKE_LLM: '1' }, prod)).toBeNull()
+  })
+  it('fuera de producción, solo con SELFUI_FAKE_LLM=1', () => {
+    expect(fakeProviderFromEnv({ SELFUI_FAKE_LLM: '1' }, dev)).toBeInstanceOf(FakeProvider)
+    expect(fakeProviderFromEnv({}, dev)).toBeNull()
   })
 })

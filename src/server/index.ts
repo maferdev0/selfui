@@ -10,9 +10,8 @@ import { loadMasterKey } from './secrets.js'
 import { ProviderKeys } from './llm/keys.js'
 import { VersionStore } from './versions/store.js'
 import { LlmRegistry } from './llm/providers.js'
-import { FakeProvider } from './llm/fake.js'
 import { Engine } from './chat/engine.js'
-import { testRoutesEnabled } from './testRoutes.js'
+import { fakeProviderFromEnv, testRoutesEnabled } from './testRoutes.js'
 import { projectRoot, type WebSource } from './console.js'
 
 const config = loadConfig(process.env)
@@ -26,7 +25,7 @@ const base = {
   masterKey,
   keys: new ProviderKeys(db, masterKey),
   store: new VersionStore(db, config.dataDir, settings),
-  llm: new LlmRegistry({ fake: process.env.SELFUI_FAKE_LLM === '1' ? new FakeProvider() : null }),
+  llm: new LlmRegistry({ fake: fakeProviderFromEnv(process.env, config) }),
 }
 // Consola: la compilada en dist/web o, con SELFUI_VITE_URL (solo `npm run dev`), el servidor de Vite.
 const web: WebSource = process.env.SELFUI_VITE_URL && !config.production
