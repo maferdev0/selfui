@@ -176,7 +176,7 @@ export const es = {
   'problem.turn': 'El turno falló:',
   'problem.retry': 'Reintentar',
   'problem.branchLimit': 'Se alcanzó el máximo de ramas vivas. Archivá una rama antes de seguir.',
-  'problem.forkDepth': 'La versión quedaría a más niveles de bifurcación del máximo (una rama de una rama de una rama…). Volvé a una versión más cercana al tronco, o subí el límite en Ajustes → Historial.',
+  'problem.forkDepth': 'Este cambio abriría una bifurcación y dejaría alguna rama viva anidada a más niveles que el máximo (una rama de una rama de una rama…). Archivá las ramas más profundas en Versiones, o subí el límite en Ajustes → Historial.',
   'problem.conflict': 'No se pudo hacer ({code}).',
   'problem.compactionFailed': 'No se pudo compactar la conversación. Probá de nuevo en un rato.',
   'problem.offline': 'No se pudo hablar con el servidor.',

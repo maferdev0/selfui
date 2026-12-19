@@ -208,6 +208,20 @@ describe('editar una entrada', () => {
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ error: 'fork_depth' })
   })
+
+  it('los límites se comprueban antes de validar la entrada y de renderizar', async () => {
+    const base = await seed()
+    await call('PUT', '/api/content/proyectos/casa-roja', { data: { titulo: 'Uno' } })
+    deps.store.goto(base.id)
+    expect((await call('PUT', '/api/content/proyectos/casa-roja', { data: { titulo: 12 } })).status).toBe(422)
+    deps.settings.set('maxForkDepth', 0)
+    const blobs = deps.store.listBlobs().length
+    // Un dato inválido daría 422; con el límite alcanzado ni se mira.
+    const res = await call('PUT', '/api/content/proyectos/casa-roja', { data: { titulo: 12 } })
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'fork_depth' })
+    expect(deps.store.listBlobs()).toHaveLength(blobs)
+  })
 })
 
 describe('agregar y borrar', () => {

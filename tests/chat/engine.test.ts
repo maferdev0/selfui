@@ -7,6 +7,7 @@ import type { ChatEvent } from '../../src/server/chat/messages.js'
 import { buildSystemPrompt } from '../../src/server/chat/prompt.js'
 import { FakeProvider } from '../../src/server/llm/fake.js'
 import { activeStagings, Staging } from '../../src/server/tree/staging.js'
+import { BranchLimitError, ForkDepthError } from '../../src/server/versions/store.js'
 
 let deps: Deps
 let engine: Engine
@@ -344,33 +345,71 @@ describe('regenerar, editar y notas de sistema', () => {
     expect(lastPrompt()).toContain(node.errors[0]!.slice(0, 20))
   })
 
-  it('límite de ramas: error con código branch_limit, mensaje error y sin nodo', async () => {
+  it('límite de ramas: el turno se rechaza antes de llamar al modelo y nada cambia', async () => {
     toBuild()
     deps.settings.set('maxBranches', 1)
     await buildTurn({ 'a.html': 'a' }, 'A')
     const n1 = deps.store.draft()!
     await buildTurn({ 'b.html': 'b' }, 'B')
     deps.store.goto(n1.id)
-    fake.script([{ tool: 'write_file', input: { path: 'c.html', content: 'c' } }, { text: 'ok' }])
-    fake.script([{ text: 'C' }])
-    const events = await collect(engine.send({ text: 'otra rama', attachmentIds: [] }))
-    expect(events.at(-1)).toMatchObject({ type: 'error', code: 'branch_limit' })
+    const calls = fake.calls.length
+    const messages = engine.messages.active().length
+    expect(() => engine.send({ text: 'otra rama', attachmentIds: [] })).toThrow(BranchLimitError)
+    expect(fake.calls).toHaveLength(calls)
+    expect(engine.messages.active()).toHaveLength(messages)
+    expect(engine.isRunning()).toBe(false)
     expect(deps.store.tree().nodes).toHaveLength(2)
-    expect(lastAssistant()).toMatchObject({ status: 'error', nodeId: null })
     expect(activeStagings()).toEqual([])
   })
 
-  it('límite de profundidad de bifurcación: código fork_depth', async () => {
+  it('límite de bifurcación: regenerar o editar que bifurcaría de más se rechaza antes del modelo', async () => {
     toBuild()
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B')
     deps.settings.set('maxForkDepth', 0)
+    const lastUser = engine.messages.active().filter((m) => m.role === 'user').at(-1)!
+    const calls = fake.calls.length
+    // Editar el último mensaje vuelve a n1, que ya tiene un hijo vivo: B quedaría en el nivel 1.
+    expect(() => engine.editAndResend(lastUser.id, 'otra cosa')).toThrow(ForkDepthError)
+    expect(fake.calls).toHaveLength(calls)
+    expect(deps.store.draft()!.parentId).toBe(n1.id) // el borrador no se movió
+    expect(engine.messages.get(lastUser.id)!.superseded).toBe(false)
+    // Fuera de `build` no se escribe el sitio: no hay nada que comprobar.
+    deps.store.goto(n1.id)
+    engine.conversation.setStage('proposals')
+    fake.script([{ text: 'Hola' }])
+    expect((await collect(engine.send({ text: 'charla', attachmentIds: [] }))).at(-1)).toMatchObject({ type: 'done' })
+  })
+
+  it('el límite se vuelve a comprobar al confirmar: si cambió durante el turno, código branch_limit y sin nodo', async () => {
+    toBuild()
     await buildTurn({ 'a.html': 'a' }, 'A')
     const n1 = deps.store.draft()!
     await buildTurn({ 'b.html': 'b' }, 'B')
     deps.store.goto(n1.id)
     fake.script([{ tool: 'write_file', input: { path: 'c.html', content: 'c' } }, { text: 'ok' }])
     fake.script([{ text: 'C' }])
-    const events = await collect(engine.send({ text: 'otra rama', attachmentIds: [] }))
-    expect(events.at(-1)).toMatchObject({ type: 'error', code: 'fork_depth' })
+    const events = engine.send({ text: 'otra rama', attachmentIds: [] })
+    deps.settings.set('maxBranches', 1)
+    const out = await collect(events)
+    expect(out.at(-1)).toMatchObject({ type: 'error', code: 'branch_limit' })
+    expect(deps.store.tree().nodes).toHaveLength(2)
+    expect(lastAssistant()).toMatchObject({ status: 'error', nodeId: null })
+    expect(activeStagings()).toEqual([])
+  })
+
+  it('el límite de bifurcación también al confirmar: código fork_depth', async () => {
+    toBuild()
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B')
+    deps.store.goto(n1.id)
+    fake.script([{ tool: 'write_file', input: { path: 'c.html', content: 'c' } }, { text: 'ok' }])
+    fake.script([{ text: 'C' }])
+    const events = engine.send({ text: 'otra rama', attachmentIds: [] })
+    deps.settings.set('maxForkDepth', 0)
+    expect((await collect(events)).at(-1)).toMatchObject({ type: 'error', code: 'fork_depth' })
   })
 })
 

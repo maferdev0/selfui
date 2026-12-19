@@ -177,7 +177,7 @@ export const en: Record<MessageKey, string> = {
   'problem.turn': 'The turn failed:',
   'problem.retry': 'Retry',
   'problem.branchLimit': 'The maximum number of live branches was reached. Archive a branch before going on.',
-  'problem.forkDepth': 'The version would be more fork levels deep than the maximum (a branch of a branch of a branch…). Go back to a version closer to the trunk, or raise the limit in Settings → History.',
+  'problem.forkDepth': 'This change would open a fork and leave a live branch nested more levels deep than the maximum (a branch of a branch of a branch…). Archive the deepest branches in Versions, or raise the limit in Settings → History.',
   'problem.conflict': 'Could not do it ({code}).',
   'problem.compactionFailed': 'Could not compact the conversation. Try again in a while.',
   'problem.offline': 'Could not reach the server.',

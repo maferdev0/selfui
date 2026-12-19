@@ -6,6 +6,7 @@ import type { ChatEvent } from '../../src/server/chat/messages.js'
 import type { FakeProvider } from '../../src/server/llm/fake.js'
 import { activeStagings } from '../../src/server/tree/staging.js'
 import { makeDeps, loginAs } from '../helpers.js'
+import { commitSite } from '../site/util.js'
 
 const ADMIN = 'admin.mafer.dev'
 
@@ -86,6 +87,34 @@ describe('rutas del chat', () => {
     deps.settings.set('currentModel', 'anthropic:claude-opus-5-5')
     expect(await (await call('POST', '/api/chat/send', { text: 'hola' })).json()).toEqual({ error: 'no_model' })
     expect(deps.engine.messages.count()).toBe(0)
+  })
+
+  it('tras ir muy atrás, un send que bifurcaría de más → 409 fork_depth sin llamar al modelo; archivando, pasa', async () => {
+    deps.engine.conversation.setStage('build')
+    const st = deps.store
+    const a = await commitSite(st, { 'index.html': 'a' }, null)
+    const b = await commitSite(st, { 'index.html': 'b' }, a.id)
+    const b1 = await commitSite(st, { 'index.html': 'b1' }, b.id)
+    const x = await commitSite(st, { 'index.html': 'x' }, a.id)
+    await commitSite(st, { 'index.html': 'x2' }, x.id)
+    st.goto(b1.id)
+    st.goto(b.id)
+    await commitSite(st, { 'index.html': 'nb' }, b.id) // b1 pasa a rama de nivel 1
+    deps.settings.set('maxForkDepth', 1)
+    expect((await call('POST', `/api/versions/${a.id}/goto`)).status).toBe(200)
+    // Un cambio desde a dejaría b1 anidada a 2 niveles.
+    const calls = fake.calls.length
+    const refused = await call('POST', '/api/chat/send', { text: 'cambiá el título' })
+    expect(refused.status).toBe(409)
+    expect(await refused.json()).toEqual({ error: 'fork_depth' })
+    expect(fake.calls).toHaveLength(calls)
+    expect(deps.engine.isRunning()).toBe(false)
+    expect((await call('POST', `/api/versions/${b1.id}/archive`)).status).toBe(200)
+    fake.script([{ text: 'Listo.' }])
+    const ok = await call('POST', '/api/chat/send', { text: 'cambiá el título' })
+    expect(ok.status).toBe(200)
+    expect(parseSse(await ok.text()).at(-1)).toMatchObject({ type: 'done' })
+    expect(fake.calls.length).toBeGreaterThan(calls)
   })
 
   it('segundo send durante un turno → 409 busy; stop lo corta', async () => {

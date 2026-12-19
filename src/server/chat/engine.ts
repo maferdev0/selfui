@@ -433,6 +433,9 @@ export class Engine {
       }
       if (spec.opening) notes.push(t.opening)
       if (opened?.note) notes.push(opened.note)
+      // Los límites del árbol, antes de que el modelo corra: un turno que solo podría fallar al
+      // confirmar no se paga. Solo en `build` se escribe el sitio. `commit` vuelve a comprobarlos.
+      if (state.stage === 'build') store.assertCanCommit(base?.id ?? null)
 
       for (const text of notes) this.messages.insert({ role: 'system', parts: [{ type: 'text', text }], status: 'complete' })
       if (spec.userParts !== undefined) this.messages.insert({ role: 'user', parts: spec.userParts, status: 'complete' })

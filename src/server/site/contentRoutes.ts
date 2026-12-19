@@ -114,6 +114,9 @@ export function createContentRoutes(deps: Pick<Deps, 'db' | 'engine' | 'store' |
       if (!draft) return c.json({ error: 'not_found' }, 404)
       const col = collectionsOf(draft, deps)[collection]
       if (!col) return c.json({ error: 'not_found' }, 404)
+      // Los límites del árbol antes de validar y renderizar; `commit` los vuelve a comprobar.
+      const checked = limits(c, () => store.assertCanCommit(draft.id))
+      if (checked instanceof Response) return checked
       const prepared = change(draft, col)
       if (prepared instanceof Response) return prepared
       const fin = await finalizeManifest(store, prepared.manifest, siteInfo(deps))
@@ -121,19 +124,27 @@ export function createContentRoutes(deps: Pick<Deps, 'db' | 'engine' | 'store' |
       if (engine.isRunning()) return busy(c)
       const t = SUMMARY[settings.get('locale') === 'en' ? 'en' : 'es']
       const label = col.schema.label.trim() || collection
-      try {
-        const node = deps.db.transaction(() => {
+      const node = limits(c, () =>
+        deps.db.transaction(() => {
           if (store.draft()?.id !== draft.id) return null
           return store.commit({ parentId: draft.id, manifest: fin.manifest, summary: `${t.prefix}: ${label} · ${t.action[action]} ${prepared.id}`, errors: fin.errors })
-        })()
-        if (!node) return c.json({ error: 'draft_moved' }, 409)
-        return c.json({ draft: draftView(node), ...(prepared.entry ? { entry: prepared.entry } : {}) }, status)
-      } catch (e) {
-        if (e instanceof BranchLimitError) return c.json({ error: 'branch_limit' }, 409)
-        if (e instanceof ForkDepthError) return c.json({ error: 'fork_depth' }, 409)
-        throw e
-      }
+        })(),
+      )
+      if (node instanceof Response) return node
+      if (!node) return c.json({ error: 'draft_moved' }, 409)
+      return c.json({ draft: draftView(node), ...(prepared.entry ? { entry: prepared.entry } : {}) }, status)
     })
+
+  /** Corre `fn`; los límites del árbol salen como 409 con el mismo código que en el chat. */
+  const limits = <T>(c: Context, fn: () => T): T | Response => {
+    try {
+      return fn()
+    } catch (e) {
+      if (e instanceof BranchLimitError) return c.json({ error: 'branch_limit' }, 409)
+      if (e instanceof ForkDepthError) return c.json({ error: 'fork_depth' }, 409)
+      throw e
+    }
+  }
 
   const invalid = (c: Context, fields: Record<string, string>) => c.json({ error: 'invalid', fields }, 422)
 
