@@ -14,7 +14,8 @@ export function normalizePath(p: string): string {
   if (typeof p !== 'string' || p === '') throw new PathError('la ruta está vacía')
   if (p.length > MAX_PATH) throw new PathError(`la ruta supera ${MAX_PATH} caracteres`)
   // eslint-disable-next-line no-control-regex
-  if (/[\x00-\x1f]/.test(p)) throw new PathError('la ruta contiene caracteres de control')
+  if (/[\x00-\x1f\x7f-\x9f]/.test(p)) throw new PathError('la ruta contiene caracteres de control')
+  if (/[\u2028\u2029\u202a-\u202e\u2066-\u2069]/.test(p)) throw new PathError('la ruta contiene separadores o marcas de dirección invisibles')
   if (p.includes('\\')) throw new PathError('la ruta contiene "\\"')
   if (p.startsWith('/')) throw new PathError('la ruta no puede ser absoluta')
   if (p.endsWith('/')) throw new PathError('la ruta debe ser un archivo, no un directorio')
