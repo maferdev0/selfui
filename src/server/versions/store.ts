@@ -111,7 +111,7 @@ class BlobStore {
 
   get(hash: string): Buffer {
     if (!this.has(hash)) throw new Error(`blob inexistente: ${hash}`)
-    return this.mem ? this.mem.get(hash)! : readFileSync(this.path(hash))
+    return this.mem ? Buffer.from(this.mem.get(hash)!) : readFileSync(this.path(hash))
   }
 
   list(): string[] {
@@ -203,7 +203,8 @@ export class VersionStore {
         const parent = this.mustRow(a.parentId)
         const hasChildren = this.db.prepare('SELECT 1 FROM version_nodes WHERE parent_id = ? LIMIT 1').get(a.parentId) !== undefined
         forkDepth = parent.fork_depth + (hasChildren ? 1 : 0)
-        opensBranch = this.liveChildren(a.parentId) > 0
+        // Un padre archivado no es punta: colgarle un hijo vivo agrega una punta.
+        opensBranch = parent.archived === 1 || this.liveChildren(a.parentId) > 0
       }
       const maxForkDepth = this.settings.get('maxForkDepth')
       if (forkDepth > maxForkDepth) throw new ForkDepthError(forkDepth, maxForkDepth)
@@ -218,7 +219,15 @@ export class VersionStore {
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
         .run(id, seq, a.parentId, JSON.stringify(a.manifest), a.summary, a.messageId ?? null, Date.now(), JSON.stringify(a.errors ?? []), forkDepth)
-      if (a.parentId !== null) this.db.prepare('UPDATE version_nodes SET redo_child_id = ? WHERE id = ?').run(id, a.parentId)
+      if (a.parentId !== null) {
+        this.db.prepare('UPDATE version_nodes SET redo_child_id = ? WHERE id = ?').run(id, a.parentId)
+        // Ningún nodo archivado puede quedar con un hijo vivo.
+        let cur = this.row(a.parentId)
+        while (cur && cur.archived === 1) {
+          this.db.prepare('UPDATE version_nodes SET archived = 0 WHERE id = ?').run(cur.id)
+          cur = cur.parent_id ? this.row(cur.parent_id) : undefined
+        }
+      }
       this.setDraft(id)
       return toNode(this.mustRow(id))
     })()
@@ -326,6 +335,19 @@ export class VersionStore {
       id = this.mustRow(id).parent_id
     }
     return out.reverse()
+  }
+
+  /** Ids desde el hijo de rehacer del borrador hacia adelante, siguiendo `redo_child_id`. */
+  redoPath(): string[] {
+    const out: string[] = []
+    let id = this.pointers().draft_id
+    while (id) {
+      const next: string | null = this.mustRow(id).redo_child_id
+      if (!next || out.includes(next)) break
+      out.push(next)
+      id = next
+    }
+    return out
   }
 
   /** Veces que el camino desde la raíz toma un hijo que no es el primero; fijado al crear el nodo. */

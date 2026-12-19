@@ -149,6 +149,55 @@ describe('VersionStore', () => {
     expect(s.tips().map((t) => t.id)).toEqual([x.id])
     expect(() => c(a.id)).not.toThrow()
   })
+  it('commit desde un nodo archivado cuenta como rama nueva (límite)', () => {
+    settings.set('maxBranches', 2)
+    const a = c(null), b = c(a.id), b1 = c(b.id)
+    const x = c(a.id)
+    s.archiveBranch(b1.id)
+    c(x.id)
+    c(a.id) // tips = 2
+    s.goto(b.id)
+    expect(() => c(b.id)).toThrow(BranchLimitError)
+    expect(s.tips()).toHaveLength(2)
+  })
+  it('commit desde un nodo archivado lo desarchiva hasta el primer ancestro vivo', () => {
+    const a = c(null), b = c(a.id), b1 = c(b.id), b2 = c(b1.id)
+    c(a.id)
+    s.archiveBranch(b2.id)
+    s.goto(b1.id)
+    const nb = c(b1.id)
+    expect(s.get(b1.id)!.archived).toBe(false)
+    expect(s.get(b.id)!.archived).toBe(false)
+    expect(s.get(b2.id)!.archived).toBe(true)
+    expect(s.tips().map((t) => t.id)).toContain(nb.id)
+    for (const v of s.tree().nodes) {
+      if (v.archived) expect(s.tree().nodes.some((k) => k.parentId === v.id && !k.archived)).toBe(false)
+    }
+  })
+  it('commit desde una punta que no es el borrador no abre rama', () => {
+    settings.set('maxBranches', 2)
+    const a = c(null), b = c(a.id)
+    const x = c(a.id) // borrador en x, tips = b, x
+    const b1 = c(b.id)
+    expect(b1.parentId).toBe(b.id)
+    expect(s.draft()!.id).toBe(b1.id)
+    expect(s.tips().map((t) => t.id).sort()).toEqual([b1.id, x.id].sort())
+  })
+  it('commit desde un nodo cuyos hijos están todos archivados no abre rama', () => {
+    settings.set('maxBranches', 1)
+    const a = c(null), b = c(a.id)
+    s.undo()
+    s.archiveBranch(b.id) // a queda como única punta
+    expect(s.tips().map((t) => t.id)).toEqual([a.id])
+    const a2 = c(a.id)
+    expect(s.forkDepth(a2.id)).toBe(1)
+    expect(s.tips().map((t) => t.id)).toEqual([a2.id])
+  })
+  it('getBlob en memoria devuelve una copia', () => {
+    const h = s.putBlob(Buffer.from('abc'))
+    s.getBlob(h)[0] = 0x7a
+    expect(s.getBlob(h).toString()).toBe('abc')
+  })
   it('archiveBranch no archiva el borrador', () => {
     const a = c(null), b = c(a.id)
     expect(() => s.archiveBranch(b.id)).toThrow()

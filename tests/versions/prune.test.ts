@@ -39,17 +39,23 @@ describe('prune', () => {
     expect(s.get(vs[5]!.id)!.parentPruned).toBe(false)
     expect(s.mainLine()).toHaveLength(11)
   })
-  it('no elimina publicado, fijado ni borrador aunque estén lejos', () => {
+  it('no elimina publicado ni fijado aunque estén lejos', () => {
     const vs = chain(null, 15)
     s.publish(vs[0]!.id)
     s.pin(vs[1]!.id, true)
-    s.goto(vs[2]!.id)
-    expect(prunePreview(s, 10)).toEqual([vs[3]!.id])
+    expect(prunePreview(s, 10)).toEqual([vs[2]!.id, vs[3]!.id])
     prune(s, 10)
-    for (const i of [0, 1, 2]) expect(s.get(vs[i]!.id)).not.toBeNull()
-    expect(s.get(vs[3]!.id)).toBeNull()
+    for (const i of [0, 1]) expect(s.get(vs[i]!.id)).not.toBeNull()
     expect(s.get(vs[0]!.id)!.parentPruned).toBe(false)
     expect(s.get(vs[4]!.id)!.parentPruned).toBe(true)
+  })
+  it('no elimina el borrador aunque esté lejos de toda punta', () => {
+    const vs = chain(null, 15)
+    const other = c(vs[0]!.id) // borrador en una rama corta desde la raíz
+    s.goto(other.id)
+    prune(s, 1)
+    expect(s.get(other.id)).not.toBeNull()
+    expect(s.get(vs[0]!.id)).not.toBeNull()
   })
   it('rama que nace de un ancestro podado sobrevive', () => {
     const vs = chain(null, 15)
@@ -112,6 +118,30 @@ describe('prune', () => {
     expect(s.get(b[0]!.id)).toBeNull()
     expect(s.get(b[1]!.id)).toBeNull()
     expect(s.get(a.id)).not.toBeNull()
+  })
+  it('depth inválido lanza y no borra nada', () => {
+    chain(null, 5)
+    for (const d of [NaN, -1, 1.5, Infinity]) {
+      expect(() => prunePreview(s, d)).toThrow()
+      expect(() => prune(s, d)).toThrow()
+    }
+    expect(s.tree().nodes).toHaveLength(5)
+    expect(prunePreview(s, 0, () => [])).toHaveLength(4) // solo queda la punta/borrador
+  })
+  it('conserva ancestros del borrador y el camino de rehacer', () => {
+    const vs = chain(null, 20)
+    for (let i = 0; i < 15; i++) s.undo()
+    expect(s.draft()!.id).toBe(vs[4]!.id)
+    expect(prunePreview(s, 10)).toEqual([])
+    expect(prune(s, 10).removedNodes).toBe(0)
+    for (const v of vs.slice(0, 4)) expect(s.get(v.id)).not.toBeNull()
+    for (let i = 5; i < 20; i++) expect(s.redo()!.id).toBe(vs[i]!.id)
+    expect(s.redo()).toBeNull()
+  })
+  it('ancestros del borrador más allá de depth se podan', () => {
+    const vs = chain(null, 20)
+    s.goto(vs[14]!.id) // camino de rehacer: vs15..vs19
+    expect(prunePreview(s, 3)).toEqual(vs.slice(0, 11).map((v) => v.id))
   })
   it('redo hacia un hijo podado devuelve null', () => {
     const vs = chain(null, 4)
