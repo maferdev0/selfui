@@ -222,6 +222,30 @@ test('cada pantalla de la consola cabe en los cuatro anchos', async ({ browser }
   }
 })
 
+test('la auditoría muerde: algo demasiado ancho dentro de una columna con scroll se marca', async ({ browser }) => {
+  // Las columnas principales (`.work-main`, `.transcript`…) tienen scroll propio y la `.console-shell`
+  // recorta: sin esta revisión, un título de 900 px haría desplazar la columna entera a lo ancho y
+  // nadie lo notaría.
+  const size = SIZES[1]
+  const [ctx, p] = await open(browser, size, true)
+  await p.goto(`${ADMIN}/content`)
+  await expect(p.getByRole('button', { name: '+ Agregar entrada' })).toBeVisible()
+  expect(await audit(p, size)).toEqual([])
+  await p.locator('.work-title').first().evaluate((el) => {
+    ;(el as HTMLElement).style.minWidth = '900px'
+  })
+  const problems = await audit(p, size)
+  expect(problems.some((x) => x.startsWith('se sale del ancho:'))).toBe(true)
+  expect(problems.some((x) => x.startsWith('la columna se desplaza a lo ancho: div.work-main'))).toBe(true)
+  await p.goto(`${ADMIN}/`)
+  await expect(composer(p)).toBeVisible()
+  await p.locator('.transcript .msg').last().evaluate((el) => {
+    ;(el as HTMLElement).style.width = '900px'
+  })
+  expect((await audit(p, size)).some((x) => x.startsWith('la columna se desplaza a lo ancho: '))).toBe(true)
+  await ctx.close()
+})
+
 for (const size of SIZES.filter((s) => s.phone)) {
   test(`teléfono ${size.name}: la conversación va primero, se cambia a la vista previa y se ve el turno en curso desde las dos`, async ({ browser }) => {
     const [ctx, p] = await open(browser, size, true)

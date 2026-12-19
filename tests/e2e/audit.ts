@@ -15,7 +15,8 @@ export const contextFor = (s: Size) => ({ viewport: { width: s.width, height: s.
 /**
  * Lo que se ve mal a este ancho, como lista legible (vacía si está todo bien):
  * - la página se desplaza a lo ancho (`scrollingElement.scrollWidth > innerWidth`);
- * - algo visible se sale del ancho sin un contenedor propio que lo desplace o lo recorte;
+ * - una columna principal se desplaza a lo ancho (`scrollWidth > clientWidth`);
+ * - algo visible se sale del ancho sin estar dentro de un desplazador horizontal pensado como tal;
  * - con puntero grueso: objetivos de menos de 44×44 o controles que solo aparecen con hover;
  * - en teléfonos: campos con letra de menos de 16 px (iOS hace zoom al enfocarlos).
  */
@@ -40,16 +41,26 @@ export async function audit(page: Page, size: Size): Promise<string[]> {
         const text = (el.getAttribute('aria-label') ?? el.textContent ?? '').trim().replace(/\s+/g, ' ').slice(0, 32)
         return `${el.tagName.toLowerCase()}${cls}${text ? ` «${text}»` : ''}`
       }
-      // Solo un contenedor que desplaza (o recorta a propósito, como una miniatura) justifica salirse.
-      const SHELLS = new Set(['HTML', 'BODY'])
+      // Solo los desplazadores horizontales pensados como tales justifican que algo se salga del ancho.
+      // Una columna principal con scroll (`.work-main`, `.chat-pane`, …) no: si se desplaza a lo ancho,
+      // en la práctica es la página la que se desplaza (la `.console-shell` recorta, así que el
+      // `scrollingElement` nunca lo nota).
+      const SCROLLERS = '.table-scroll, .md-code pre, .tool-body pre, .file-text, .chat-screen .ticket, .work-index, .console-nav, .thumb, .vthumb, .preview-fit'
       const contained = (el: Element) => {
-        for (let a = el.parentElement; a && !SHELLS.has(a.tagName); a = a.parentElement) {
-          if (a.classList.contains('console-shell')) continue
-          if (getComputedStyle(a).overflowX === 'visible') continue
+        for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
+          // Recortar a propósito (overflow hidden/clip, como el «…» de un resumen) no desplaza nada; la
+          // `.console-shell` recorta todo, así que no cuenta: lo que ella corta se pierde.
+          const ox = getComputedStyle(a).overflowX
+          const clips = (ox === 'hidden' || ox === 'clip') && !a.classList.contains('console-shell')
+          if (!clips && !a.matches(SCROLLERS)) continue
           const r = a.getBoundingClientRect()
           if (r.left >= -1 && r.right <= vw + 1) return true
         }
         return false
+      }
+      for (const col of document.querySelectorAll('.work-main, .chat-pane, div.transcript, .versions-side, .versions-tree-col, .dialog-body')) {
+        if (!shown(col, false)) continue
+        if (col.scrollWidth > col.clientWidth + 1) out.push(`la columna se desplaza a lo ancho: ${name(col).slice(0, 48)} ${col.scrollWidth} > ${col.clientWidth}`)
       }
       const outside = new Set<Element>()
       for (const el of document.body.querySelectorAll('*')) {
