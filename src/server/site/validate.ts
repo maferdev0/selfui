@@ -1,5 +1,5 @@
 import type { Manifest, VersionStore } from '../versions/store.js'
-import { FORM_NAME, FORMS_DIR, parseFormDef } from './forms.js'
+import { FORM_NAME, FORMS_DIR, parseFormDef } from './formDef.js'
 import { compileTailwind } from './tailwind.js'
 import { isPage, pageUrl, renderContext, renderTemplate, SITE_CSS, type SiteInfo } from './render.js'
 

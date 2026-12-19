@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { createApp, type Deps } from '../../src/server/app.js'
 import { loginAs, makeDeps } from '../helpers.js'
 import { commitSite, SITE } from './util.js'
+import { formsPublicApp } from '../../src/server/site/forms.js'
 import { finalizeManifest } from '../../src/server/site/validate.js'
 
 let deps: Deps
@@ -116,6 +117,53 @@ describe('envío público', () => {
   })
 })
 
+describe('límites y errores', () => {
+  const raw = (body: BodyInit, headers: Record<string, string> = {}, init: RequestInit = {}) =>
+    app.request('/_forms/contact', { method: 'POST', headers: { host: 'mafer.dev', 'x-forwarded-for': `8.8.8.${++ipN}`, ...headers }, body, ...init })
+
+  it('cuerpo en streaming sin Content-Length: 413 sin consumirlo entero', async () => {
+    let pulled = 0
+    const chunk = new Uint8Array(16 * 1024).fill(97)
+    const stream = new ReadableStream<Uint8Array>({
+      pull(ctrl) {
+        pulled += chunk.length
+        if (pulled > 100 * 1024 * 1024) ctrl.close()
+        else ctrl.enqueue(chunk)
+      },
+    })
+    const r = await raw(stream, { 'content-type': 'application/json' }, { duplex: 'half' } as RequestInit)
+    expect(r.status).toBe(413)
+    expect(pulled).toBeLessThan(1024 * 1024)
+  })
+  it('Content-Length declarado mayor de 64 KB: 413 sin leer', async () => {
+    const r = await raw('{}', { 'content-type': 'application/json', 'content-length': '70000' })
+    expect(r.status).toBe(413)
+  })
+  it('formulario HTML: 413, 400 y 429 redirigen con ?error=1', async () => {
+    const h = { 'content-type': 'application/x-www-form-urlencoded', accept: 'text/html', referer: 'https://mafer.dev/c' }
+    const big = await raw('a=' + 'x'.repeat(70_000), h)
+    expect([big.status, big.headers.get('location')]).toEqual([303, '/c?error=1'])
+    for (let i = 0; i < 5; i++) await post('contact', good, { ip: '5.5.5.5', form: true })
+    const lim = await post('contact', good, { ip: '5.5.5.5', form: true, headers: { accept: 'text/html', referer: 'https://mafer.dev/c' } })
+    expect([lim.status, lim.headers.get('location')]).toEqual([303, '/c?error=1'])
+  })
+  it('POST /_forms/x en el host de admin es 404', async () => {
+    const r = await app.request('/_forms/contact', { method: 'POST', headers: { host: 'admin.mafer.dev', 'content-type': 'application/json' }, body: JSON.stringify(good) })
+    expect(r.status).toBe(404)
+    expect(rows()).toHaveLength(0)
+  })
+  it('tope de envíos: borra primero los leídos más viejos, si no los más viejos', async () => {
+    const small = formsPublicApp(deps, { maxRows: 3 })
+    const send = (ip: string) => small.request('/_forms/contact', { method: 'POST', headers: { host: 'mafer.dev', 'x-forwarded-for': ip, 'content-type': 'application/json' }, body: JSON.stringify({ name: ip, email: 'a@b.co' }) })
+    for (const ip of ['1.1.1.1', '1.1.1.2', '1.1.1.3']) await send(ip)
+    deps.db.prepare('UPDATE submissions SET read = 1 WHERE id = 2').run() // la leída es la del medio
+    await send('1.1.1.4')
+    expect(rows().map((r) => JSON.parse(r.data).name)).toEqual(['1.1.1.1', '1.1.1.3', '1.1.1.4'])
+    await send('1.1.1.5') // ya no hay leídas: cae la más vieja
+    expect(rows().map((r) => JSON.parse(r.data).name)).toEqual(['1.1.1.3', '1.1.1.4', '1.1.1.5'])
+  })
+})
+
 describe('validación de definiciones', () => {
   it('finalizeManifest reporta _forms mal formados', async () => {
     const m = { 'index.html': deps.store.putBlob(Buffer.from('x')), '_forms/a.json': deps.store.putBlob(Buffer.from('{nope')), '_forms/b.json': deps.store.putBlob(Buffer.from('{"fields":[{"name":"x","type":"wat"}]}')), '_forms/Bad Name.json': deps.store.putBlob(Buffer.from(FORM)) }
@@ -143,6 +191,8 @@ describe('bandeja de envíos (admin)', () => {
     expect(p1.items[0]!.data.i).toBe(51)
     const p2 = (await (await a('/api/submissions?form=contact&page=2', cookie)).json()) as { items: unknown[] }
     expect(p2.items).toHaveLength(2)
+    for (const q of ['abc', 'Infinity', '-5', '0', '1e999']) expect(((await (await a(`/api/submissions?form=contact&page=${q}`, cookie)).json()) as { items: { data: { i: number } }[] }).items[0]!.data.i, q).toBe(51)
+    expect(((await (await a('/api/submissions?form=contact&page=99999999', cookie)).json()) as { items: unknown[] }).items).toHaveLength(0)
     const all = (await (await a('/api/submissions', cookie)).json()) as { total: number }
     expect(all.total).toBe(53)
     const gone = (await (await a('/api/submissions?form=gone', cookie)).json()) as { items: { id: number }[] }
