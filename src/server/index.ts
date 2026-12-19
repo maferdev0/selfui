@@ -13,9 +13,12 @@ import { LlmRegistry } from './llm/providers.js'
 import { Engine } from './chat/engine.js'
 import { fakeProviderFromEnv, testRoutesEnabled } from './testRoutes.js'
 import { projectRoot, type WebSource } from './console.js'
+import { installCrashHandlers } from './crash.js'
 
 const config = loadConfig(process.env)
 const db = openDb(config.dataDir)
+// Un error que nadie atrapó: se registra y el proceso sale con 1 (el contenedor se reinicia).
+installCrashHandlers({ cleanup: () => db.close() })
 const masterKey = loadMasterKey(config)
 const settings = new Settings(db)
 const base = {
