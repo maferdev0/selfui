@@ -6,6 +6,7 @@ import { toolsFor, ToolError, type ToolCtx } from '../../src/server/chat/tools.j
 import type { ChatEvent } from '../../src/server/chat/messages.js'
 import { Staging, activeStagings } from '../../src/server/tree/staging.js'
 import type { Deps } from '../../src/server/app.js'
+import { SITE } from '../site/util.js'
 
 async function runTool(tools: Record<string, Tool>, name: string, input: unknown): Promise<unknown> {
   const t = tools[name]
@@ -24,7 +25,7 @@ beforeEach(() => {
   conv = new Conversation(deps.db)
   events = []
   staging = new Staging(deps.store, null)
-  ctx = { staging, conversation: conv, emit: (e) => events.push(e) }
+  ctx = { staging, conversation: conv, emit: (e) => events.push(e), store: deps.store, site: SITE, proposals: deps.engine.proposals }
 })
 afterEach(() => {
   for (const s of activeStagings()) s.discard()

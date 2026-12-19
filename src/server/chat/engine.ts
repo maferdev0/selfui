@@ -5,6 +5,7 @@ import { parseModelRef, type ModelRef } from '../llm/capabilities.js'
 import { effortOptions } from '../llm/effort.js'
 import { finalizeManifest } from '../site/validate.js'
 import { siteInfo } from '../site/serve.js'
+import { ProposalStore } from '../proposals/store.js'
 import { Staging } from '../tree/staging.js'
 import { BranchLimitError, ForkDepthError, type Manifest, type VNode } from '../versions/store.js'
 import { Channel } from './channel.js'
@@ -32,7 +33,7 @@ export class NoModelError extends Error {
 /** Pedido que no corresponde al estado de la conversación; `code` lo distingue para la API. */
 export class ConflictError extends Error {
   constructor(
-    readonly code: 'already_started' | 'not_found' | 'invalid_target',
+    readonly code: 'already_started' | 'not_found' | 'invalid_target' | 'wrong_stage' | 'has_errors',
     message: string,
   ) {
     super(message)
@@ -67,6 +68,11 @@ interface TurnSpec {
   rollbackFromSeq?: number
   userText?: string
   opening?: boolean
+  /**
+   * Cambios de estado que abren el turno, dentro de la misma transacción (si fallan, no queda nada).
+   * Devuelve la nota de sistema que dispara el turno y eventos para el principio del stream.
+   */
+  prepare?: () => { note: string; events?: ChatEvent[] }
 }
 
 interface NoteTexts {
@@ -82,6 +88,9 @@ interface NoteTexts {
   summary: string
   changes: (files: string) => string
   stopped: string
+  proposalSummary: (title: string) => string
+  useProposal: (title: string, node: string) => string
+  moreProposals: (round: number, note?: string) => string
 }
 
 const NOTES: Record<Locale, NoteTexts> = {
@@ -102,6 +111,11 @@ const NOTES: Record<Locale, NoteTexts> = {
       'Resumí en una sola línea de no más de 80 caracteres, en español, qué cambió en el sitio. Solo la línea: sin comillas, sin punto final, sin Markdown.',
     changes: (files) => `Cambios en ${files}`,
     stopped: 'Turno detenido',
+    proposalSummary: (title) => `Propuesta: ${title}`,
+    useProposal: (title, node) =>
+      `El usuario eligió la propuesta «${title}»: sus archivos son ahora el borrador (versión ${node}) y la etapa pasó a desarrollo. Tu primera acción es llamar save_style_guide con el manual de estilo derivado de esta propuesta y del brief; después contale en pocas líneas qué sigue.`,
+    moreProposals: (round, note) =>
+      `El usuario pidió más propuestas (ronda ${round}). Las anteriores siguen en la galería: creá nuevas que difieran de todas en tipografía, estructura, color y tono.${note ? `\nNota del usuario: ${note}` : ''}`,
   },
   en: {
     moved: (id, files) => `The draft is now at node ${id}. Changed files: ${files}. Re-read before editing.`,
@@ -118,6 +132,11 @@ const NOTES: Record<Locale, NoteTexts> = {
     summary: 'Summarize in a single line of at most 80 characters, in English, what changed on the site. Only the line: no quotes, no final period, no Markdown.',
     changes: (files) => `Changes to ${files}`,
     stopped: 'Turn stopped',
+    proposalSummary: (title) => `Proposal: ${title}`,
+    useProposal: (title, node) =>
+      `The user chose the proposal "${title}": its files are now the draft (version ${node}) and the stage moved to build. Your first action is to call save_style_guide with the style guide derived from this proposal and the brief; then say briefly what comes next.`,
+    moreProposals: (round, note) =>
+      `The user asked for more proposals (round ${round}). The earlier ones stay in the gallery: create new ones that differ from all of them in typography, structure, color and tone.${note ? `\nUser note: ${note}` : ''}`,
   },
 }
 
@@ -150,11 +169,13 @@ function errorMessage(e: unknown): string {
 export class Engine {
   readonly messages: MessageStore
   readonly conversation: Conversation
+  readonly proposals: ProposalStore
   private turn: Turn | null = null
 
   constructor(private deps: EngineDeps) {
     this.messages = new MessageStore(deps.db)
     this.conversation = new Conversation(deps.db)
+    this.proposals = new ProposalStore(deps.db)
     // Un turno que quedó colgado por un reinicio no se retoma: queda detenido.
     this.messages.abortStreaming()
     this.conversation.setRunning(null)
@@ -204,6 +225,51 @@ export class Engine {
     return this.begin(this.resolveModel(), { rollbackFromSeq: target.seq, userText: text })
   }
 
+  /**
+   * "Usar esta": la propuesta pasa a ser un nodo hijo del borrador (o la primera raíz), la etapa
+   * pasa a `build` sin manual de estilo y arranca un turno que debe llamar `save_style_guide`.
+   * Todo en una transacción: si el árbol rechaza el nodo (ramas, bifurcación), nada cambia.
+   */
+  useProposal(id: string): AsyncIterable<ChatEvent> {
+    this.ensureIdle()
+    const proposal = this.proposals.get(id)
+    if (!proposal) throw new ConflictError('not_found', 'propuesta inexistente')
+    if (proposal.errors.length > 0) throw new ConflictError('has_errors', 'la propuesta tiene errores')
+    this.ensureStage('proposals')
+    const model = this.resolveModel()
+    const t = NOTES[this.locale]
+    return this.begin(model, {
+      prepare: () => {
+        const { store } = this.deps
+        const node = store.commit({ parentId: store.draft()?.id ?? null, manifest: proposal.manifest, summary: t.proposalSummary(proposal.title) })
+        this.conversation.setStage('build')
+        this.conversation.clearStyleGuide()
+        this.conversation.setLastDraft(node.id)
+        this.proposals.markUsed(proposal.id)
+        return { note: t.useProposal(proposal.title, node.id), events: [{ type: 'node', node }, { type: 'stage', stage: 'build' }] }
+      },
+    })
+  }
+
+  /** "Generar más": nueva ronda y un turno de propuestas que tiene que diferir de las existentes. */
+  moreProposals(note?: string): AsyncIterable<ChatEvent> {
+    this.ensureIdle()
+    this.ensureStage('proposals')
+    const model = this.resolveModel()
+    return this.begin(model, { prepare: () => ({ note: NOTES[this.locale].moreProposals(this.proposals.newRound(), note) }) })
+  }
+
+  /** "Nuevas propuestas": de `build` vuelve a `proposals` sin tocar el sitio ni el manual. */
+  redesign(): ConversationState {
+    this.ensureIdle()
+    this.ensureStage('build')
+    this.deps.db.transaction(() => {
+      this.conversation.setStage('proposals')
+      this.proposals.newRound()
+    })()
+    return this.conversation.state()
+  }
+
   /** Detiene el turno en curso; true si había uno. */
   stop(): boolean {
     if (!this.turn) return false
@@ -228,6 +294,10 @@ export class Engine {
 
   private ensureIdle(): void {
     if (this.turn) throw new BusyError()
+  }
+
+  private ensureStage(stage: Stage): void {
+    if (this.conversation.state().stage !== stage) throw new ConflictError('wrong_stage', `solo se puede en la etapa ${stage}`)
   }
 
   private resolveModel(): ResolvedModel {
@@ -266,6 +336,7 @@ export class Engine {
     const { store, db } = this.deps
     const t = NOTES[this.locale]
     const prepared = db.transaction(() => {
+      const opened = spec.prepare?.()
       const state = this.conversation.state()
       const notes: string[] = []
       let base = store.draft()
@@ -289,6 +360,7 @@ export class Engine {
         if (!this.hasNote(note)) notes.push(note)
       }
       if (spec.opening) notes.push(t.opening)
+      if (opened) notes.push(opened.note)
 
       for (const text of notes) this.messages.insert({ role: 'system', parts: [{ type: 'text', text }], status: 'complete' })
       if (spec.userText !== undefined) this.messages.insert({ role: 'user', parts: [{ type: 'text', text: spec.userText }], status: 'complete' })
@@ -296,11 +368,11 @@ export class Engine {
       this.conversation.setRunning(assistant.id)
       const startDraftId = store.draft()?.id ?? null
       this.conversation.setLastDraft(startDraftId)
-      return { messageId: assistant.id, base, stage: state.stage, startDraftId }
+      return { messageId: assistant.id, base, stage: state.stage, startDraftId, events: opened?.events ?? [] }
     })()
 
     const channel = new Channel()
-    const events = channel.subscribe()
+    const events = channel.subscribe(prepared.events)
     const turn: Turn = { messageId: prepared.messageId, startDraftId: prepared.startDraftId, controller: new AbortController(), channel, done: Promise.resolve() }
     this.turn = turn
     turn.done = this.execute(turn, model, prepared.base, prepared.stage)
@@ -337,9 +409,10 @@ export class Engine {
           fileList: staging.list(),
           draftId: base?.id ?? null,
           locale: this.locale,
+          proposals: stage === 'proposals' ? this.proposals.list().map((p) => ({ round: p.round, title: p.title, axes: p.axes })) : undefined,
         }),
         messages: toModelMessages(this.messages.active().filter((m) => m.id !== turn.messageId)),
-        tools: toolsFor(stage, { staging, conversation: this.conversation, emit }),
+        tools: toolsFor(stage, { staging, conversation: this.conversation, emit, store, site: siteInfo(this.deps), proposals: this.proposals }),
         stopWhen: isStepCount(MAX_STEPS),
         abortSignal: signal,
         providerOptions: model.providerOptions as never,

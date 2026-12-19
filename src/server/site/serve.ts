@@ -7,7 +7,8 @@ import { requireSession, type AuthEnv } from '../auth/routes.js'
 import type { VNode } from '../versions/store.js'
 import { isPage, pageUrl, renderPage, PAGE_CACHE_MAX, type PageCache, type PageResult, type SiteInfo } from './render.js'
 import { formsPublicApp } from './forms.js'
-import { createPreviewToken, verifyPreviewToken } from './previewToken.js'
+import { createPreviewToken, verifyPreviewToken, type PreviewTarget } from './previewToken.js'
+import { ProposalStore } from '../proposals/store.js'
 
 const PLACEHOLDER = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'placeholder.html'), 'utf8')
 
@@ -92,33 +93,44 @@ function rewriteForPreview(html: string, prefix: string): string {
 }
 
 /**
- * Host de admin. `GET /api/preview-token?node=<id>` (con sesión) entrega un token firmado de una hora, válido solo para ese nodo;
- * `GET /preview/<token>/<nodeId>/…` sirve cualquier nodo sin mirar la cookie, en un documento
- * con `sandbox` (sin `allow-same-origin`), así el JS del árbol no puede usar la sesión.
- * Token inválido o vencido → 404.
+ * Host de admin. `GET /api/preview-token?node=<id>` o `?proposal=<id>` (con sesión) entrega un token
+ * firmado de una hora, válido solo para ese nodo o esa propuesta; `GET /preview/<token>/<nodeId>/…` y
+ * `GET /proposal/<token>/<proposalId>/…` los sirven sin mirar la cookie, en un documento con `sandbox`
+ * (sin `allow-same-origin`), así el JS del árbol no puede usar la sesión. Token inválido o vencido → 404.
  */
 export function previewApp(deps: Deps): Hono<AuthEnv> {
   const app = new Hono<AuthEnv>()
+  const proposals = new ProposalStore(deps.db)
+  const load: Record<PreviewTarget['kind'], (id: string) => Pick<VNode, 'id' | 'manifest'> | null> = {
+    node: (id) => deps.store.get(id),
+    proposal: (id) => proposals.get(id),
+  }
   app.get('/api/preview-token', requireSession(deps), (c) => {
     c.header('Cache-Control', 'no-store')
-    const nodeId = c.req.query('node')
-    if (!nodeId || !deps.store.get(nodeId)) return c.json({ error: 'node inválido' }, 400)
-    return c.json(createPreviewToken(deps.masterKey, nodeId))
+    const node = c.req.query('node')
+    const proposal = c.req.query('proposal')
+    if (node !== undefined && proposal !== undefined) return c.json({ error: 'pedí node o proposal, no ambos' }, 400)
+    const target: PreviewTarget | null = node ? { kind: 'node', id: node } : proposal ? { kind: 'proposal', id: proposal } : null
+    if (!target || !load[target.kind](target.id)) return c.json({ error: `${target?.kind ?? 'node'} inválido` }, 400)
+    return c.json(createPreviewToken(deps.masterKey, target))
   })
-  app.get('/preview/:token/:nodeId/*', async (c) => {
-    const headers = { 'Content-Security-Policy': PREVIEW_CSP, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
-    const notFound = () => c.text('Not found', 404, headers)
-    const token = c.req.param('token')
-    const nodeId = c.req.param('nodeId')
-    if (!verifyPreviewToken(deps.masterKey, token, nodeId)) return notFound()
-    const node = deps.store.get(nodeId)
-    if (!node) return notFound()
-    const prefix = `/preview/${token}/${nodeId}`
-    const path = rawPath(c)
-    if (path !== prefix && !path.startsWith(`${prefix}/`)) return notFound()
-    const r = await renderPage(node, deps.store, path.slice(prefix.length) || '/', siteInfo(deps))
-    const body = typeof r.body === 'string' && r.contentType.startsWith('text/html') ? rewriteForPreview(r.body, prefix) : r.body
-    return send(c, { ...r, body }, headers)
-  })
+  const serve = (kind: PreviewTarget['kind'], base: string) =>
+    app.get(`/${base}/:token/:id/*`, async (c) => {
+      const headers = { 'Content-Security-Policy': PREVIEW_CSP, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
+      const notFound = () => c.text('Not found', 404, headers)
+      const token = c.req.param('token')
+      const id = c.req.param('id')
+      if (!verifyPreviewToken(deps.masterKey, token, { kind, id })) return notFound()
+      const source = load[kind](id)
+      if (!source) return notFound()
+      const prefix = `/${base}/${token}/${id}`
+      const path = rawPath(c)
+      if (path !== prefix && !path.startsWith(`${prefix}/`)) return notFound()
+      const r = await renderPage(source, deps.store, path.slice(prefix.length) || '/', siteInfo(deps))
+      const body = typeof r.body === 'string' && r.contentType.startsWith('text/html') ? rewriteForPreview(r.body, prefix) : r.body
+      return send(c, { ...r, body }, headers)
+    })
+  serve('node', 'preview')
+  serve('proposal', 'proposal')
   return app
 }

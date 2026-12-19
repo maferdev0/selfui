@@ -177,8 +177,8 @@ describe('preview', () => {
     const cookie = await loginAs(app, deps)
     const a = await commitSite(deps.store, { 'index.html': 'x' })
     const good = await previewToken(cookie, a.id)
-    const expired = createPreviewToken(deps.masterKey, a.id, Date.now() - 2 * 60 * 60 * 1000).token
-    const forged = createPreviewToken(Buffer.alloc(32, 2), a.id).token
+    const expired = createPreviewToken(deps.masterKey, { kind: 'node', id: a.id }, Date.now() - 2 * 60 * 60 * 1000).token
+    const forged = createPreviewToken(Buffer.alloc(32, 2), { kind: 'node', id: a.id }).token
     const tampered = good.replace(/^\d+/, (n) => String(Number(n) + 1000))
     for (const url of [`/preview/${a.id}/`, `/preview/x/${a.id}/`, `/preview/${expired}/${a.id}/`, `/preview/${forged}/${a.id}/`, `/preview/${tampered}/${a.id}/`]) {
       const r = await admin(url, cookie)
@@ -209,7 +209,7 @@ describe('preview', () => {
     expect(css.status).toBe(200)
     expect(css.headers.get('content-security-policy')).toContain('sandbox')
     expect((await admin(`/preview/${token}/noexiste/`)).status).toBe(404)
-    expect((await admin(`/preview/${createPreviewToken(deps.masterKey, 'noexiste').token}/noexiste/`)).status).toBe(404)
+    expect((await admin(`/preview/${createPreviewToken(deps.masterKey, { kind: 'node', id: 'noexiste' }).token}/noexiste/`)).status).toBe(404)
   })
   it('rutas _… dan 404 en preview', async () => {
     const cookie = await loginAs(app, deps)

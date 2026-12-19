@@ -92,6 +92,11 @@ export class Conversation {
     this.db.prepare('UPDATE conversation SET style_guide = ? WHERE id = 1').run(md)
   }
 
+  /** Al elegir una propuesta: el manual anterior no vale para la dirección nueva. */
+  clearStyleGuide(): void {
+    this.db.prepare('UPDATE conversation SET style_guide = NULL WHERE id = 1').run()
+  }
+
   setStage(stage: Stage): void {
     this.db.prepare('UPDATE conversation SET stage = ? WHERE id = 1').run(stage)
   }

@@ -1,3 +1,6 @@
+import type { Deps } from '../app.js'
+import { pendingProposalManifests, ProposalStore } from '../proposals/store.js'
+import { activeStagings } from '../tree/staging.js'
 import type { Manifest, VersionStore } from './store.js'
 
 function checkDepth(depth: number): void {
@@ -50,4 +53,14 @@ export function prune(
     removedBlobs++
   }
   return { removedNodes: ids.length, removedBlobs }
+}
+
+/**
+ * Manifiestos que no son nodos pero cuyos blobs están vivos: propuestas guardadas, propuestas
+ * que se están armando y áreas temporales de turnos en curso. Es lo que la ruta de poda pasa
+ * como `extraManifests`.
+ */
+export function liveExtraManifests(deps: Pick<Deps, 'db'>): () => Manifest[] {
+  const proposals = new ProposalStore(deps.db)
+  return () => [...proposals.manifests(), ...pendingProposalManifests(), ...activeStagings().map((s) => s.pendingManifest())]
 }

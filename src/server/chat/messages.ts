@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { AssistantContent, JSONValue, ModelMessage, ToolResultPart } from 'ai'
 import type { Db } from '../db.js'
 import type { VNode } from '../versions/store.js'
+import type { ProposalSummary } from '../proposals/store.js'
 import type { Brief, Stage } from './stages.js'
 
 /** Partes de un mensaje, tal como se guardan (JSON) y se muestran. */
@@ -22,6 +23,7 @@ export type ChatEvent =
   | { type: 'node'; node: VNode }
   | { type: 'stage'; stage: Stage }
   | { type: 'brief-pending'; brief: Brief }
+  | { type: 'proposal'; proposal: ProposalSummary }
   | { type: 'done'; messageId: string }
   | { type: 'error'; message: string; code?: string }
   /** Primer evento de quien se engancha a un turno en curso: debe recargar los mensajes. */

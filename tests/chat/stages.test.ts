@@ -4,6 +4,7 @@ import { Conversation, StageError } from '../../src/server/chat/stages.js'
 import { toolsFor } from '../../src/server/chat/tools.js'
 import { Staging } from '../../src/server/tree/staging.js'
 import { makeDeps } from '../helpers.js'
+import { SITE } from '../site/util.js'
 
 const BRIEF = {
   audience: 'Vecinos del barrio que buscan clases de cerámica',
@@ -82,7 +83,7 @@ describe('toolsFor: herramientas por etapa', () => {
     const deps = makeDeps()
     const staging = new Staging(deps.store, null)
     try {
-      return Object.keys(toolsFor(stage, { staging, conversation: new Conversation(deps.db), emit: () => {} })).sort()
+      return Object.keys(toolsFor(stage, { staging, conversation: new Conversation(deps.db), emit: () => {}, store: deps.store, site: SITE, proposals: deps.engine.proposals })).sort()
     } finally {
       staging.discard()
     }
@@ -94,8 +95,8 @@ describe('toolsFor: herramientas por etapa', () => {
     expect(tools).toEqual(['list_files', 'read_file', 'save_brief'])
   })
 
-  it('proposals solo lee (create_proposal llega con las propuestas)', () => {
-    expect(names('proposals')).toEqual(['list_files', 'read_file'])
+  it('proposals lee y crea propuestas, sin escribir el sitio', () => {
+    expect(names('proposals')).toEqual(['create_proposal', 'list_files', 'read_file'])
   })
 
   it('build expone archivos y manual de estilo, no save_brief', () => {

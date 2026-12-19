@@ -4,6 +4,7 @@ import type { Deps } from '../app.js'
 import { requireSession, type AuthEnv } from '../auth/routes.js'
 import { BusyError, ConflictError, NoModelError } from './engine.js'
 import type { ChatEvent } from './messages.js'
+import { BranchLimitError, ForkDepthError } from '../versions/store.js'
 import { StageError } from './stages.js'
 
 export const PING_MS = 15_000
@@ -56,8 +57,10 @@ export function sseResponse(events: AsyncIterable<ChatEvent>, pingMs = PING_MS):
 }
 
 /** Errores que se conocen antes de abrir el stream: 409/404 en JSON. */
-function startFailure(c: Context, e: unknown): Response {
+export function startFailure(c: Context, e: unknown): Response {
   if (e instanceof BusyError) return c.json({ error: 'busy' }, 409)
+  if (e instanceof BranchLimitError) return c.json({ error: 'branch_limit' }, 409)
+  if (e instanceof ForkDepthError) return c.json({ error: 'fork_depth' }, 409)
   if (e instanceof NoModelError) return c.json({ error: 'no_model' }, 409)
   if (e instanceof ConflictError) return c.json({ error: e.code }, e.code === 'not_found' ? 404 : 409)
   throw e
@@ -102,6 +105,15 @@ export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine'>, opts: { ping
     } catch (e) {
       if (e instanceof StageError) return c.json({ error: e.message }, 409)
       throw e
+    }
+  })
+
+  routes.post('/api/chat/redesign', (c) => {
+    try {
+      const s = engine.redesign()
+      return c.json({ stage: s.stage })
+    } catch (e) {
+      return startFailure(c, e)
     }
   })
 

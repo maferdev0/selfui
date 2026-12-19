@@ -1,3 +1,4 @@
+import type { Axes } from '../proposals/store.js'
 import type { Brief, Stage } from './stages.js'
 
 export type Locale = 'es' | 'en'
@@ -10,6 +11,8 @@ export interface PromptState {
   fileList: string[]
   draftId: string | null
   locale: Locale
+  /** Propuestas ya hechas (todas las rondas): las nuevas tienen que diferir de ellas. */
+  proposals?: { round: number; title: string; axes: Axes }[]
 }
 
 const MAX_LISTED_FILES = 300
@@ -33,6 +36,8 @@ interface Texts {
   draft: (id: string | null) => string
   files: (n: number) => string
   moreFiles: (n: number) => string
+  existing: string
+  proposal: (p: { round: number; title: string; axes: Axes }) => string
 }
 
 const ES: Texts = {
@@ -59,8 +64,15 @@ const ES: Texts = {
       ]
         .filter(Boolean)
         .join('\n'),
-    proposals: () =>
-      'Armá de 2 a 3 direcciones de diseño como páginas reales con `create_proposal`. Tienen que diferir de verdad en ejes declarados (tipografía, estructura, color, tono) y cada una lleva una línea que la justifique a partir del brief. El usuario elige una o pide más; vos no pasás a desarrollo.',
+    proposals: (s) =>
+      [
+        'Armá de 2 a 3 direcciones de diseño como páginas reales con `create_proposal` (cada una con su `index.html`; sumá `styles.css` con Tailwind y enlazá `/assets/site.css`). Tienen que diferir de verdad en ejes declarados (tipografía, estructura, color, tono) y cada una lleva una línea que la justifique a partir del brief. Si una vuelve con errores, corregila y creala de nuevo. El usuario elige una o pide más; vos no pasás a desarrollo.',
+        s.proposals?.length
+          ? `${ES.existing}\n${s.proposals.map((p) => `- ${ES.proposal(p)}`).join('\n')}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     build: (s) =>
       s.styleGuide === null
         ? 'Todavía no hay manual de estilo. Tu primera acción es `save_style_guide`: fuentes, paleta, espaciado, tono y lo que no se hace, derivado de la dirección elegida y del brief. Las herramientas de escritura fallan hasta que lo guardes.'
@@ -98,6 +110,9 @@ const ES: Texts = {
   draft: (id) => (id ? `Borrador: versión ${id}.` : 'Borrador: todavía no hay ninguna versión.'),
   files: (n) => `Archivos del borrador (${n}):`,
   moreFiles: (n) => `… y ${n} más (usá list_files).`,
+  existing:
+    'Propuestas existentes. Las nuevas tienen que diferir de todas en cada eje declarado (tipografía, estructura, color y tono); no repitas ninguna con otro nombre:',
+  proposal: (p) => `[ronda ${p.round}] ${p.title} — tipografía: ${p.axes.typography}; estructura: ${p.axes.structure}; color: ${p.axes.color}; tono: ${p.axes.tone}`,
 }
 
 const EN: Texts = {
@@ -124,8 +139,15 @@ const EN: Texts = {
       ]
         .filter(Boolean)
         .join('\n'),
-    proposals: () =>
-      'Build 2 to 3 design directions as real pages with `create_proposal`. They must truly differ on declared axes (typography, structure, color, tone) and each carries one line justifying it from the brief. The user picks one or asks for more; you do not move to build.',
+    proposals: (s) =>
+      [
+        'Build 2 to 3 design directions as real pages with `create_proposal` (each with its `index.html`; add `styles.css` with Tailwind and link `/assets/site.css`). They must truly differ on declared axes (typography, structure, color, tone) and each carries one line justifying it from the brief. If one comes back with errors, fix it and create it again. The user picks one or asks for more; you do not move to build.',
+        s.proposals?.length
+          ? `${EN.existing}\n${s.proposals.map((p) => `- ${EN.proposal(p)}`).join('\n')}`
+          : '',
+      ]
+        .filter(Boolean)
+        .join('\n\n'),
     build: (s) =>
       s.styleGuide === null
         ? 'There is no style guide yet. Your first action is `save_style_guide`: fonts, palette, spacing, tone and what not to do, derived from the chosen direction and the brief. Writing tools fail until you save it.'
@@ -163,6 +185,9 @@ const EN: Texts = {
   draft: (id) => (id ? `Draft: version ${id}.` : 'Draft: no version yet.'),
   files: (n) => `Draft files (${n}):`,
   moreFiles: (n) => `… and ${n} more (use list_files).`,
+  existing:
+    'Existing proposals. New ones must differ from all of them on every declared axis (typography, structure, color and tone); do not repeat one under another name:',
+  proposal: (p) => `[round ${p.round}] ${p.title} — typography: ${p.axes.typography}; structure: ${p.axes.structure}; color: ${p.axes.color}; tone: ${p.axes.tone}`,
 }
 
 const TEXTS: Record<Locale, Texts> = { es: ES, en: EN }

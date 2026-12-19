@@ -1,7 +1,11 @@
 import { tool, type Tool } from 'ai'
 import { z } from 'zod'
-import { PathError } from '../tree/paths.js'
-import { LimitError, type Staging } from '../tree/staging.js'
+import { axesSchema, summarize, withPendingManifest, type ProposalStore } from '../proposals/store.js'
+import type { SiteInfo } from '../site/render.js'
+import { finalizeManifest } from '../site/validate.js'
+import { normalizePath, PathError } from '../tree/paths.js'
+import { LimitError, MAX_FILE_BYTES, MAX_FILES, type Staging } from '../tree/staging.js'
+import type { Manifest, VersionStore } from '../versions/store.js'
 import type { ChatEvent } from './messages.js'
 import { briefSchema, StageError, type Conversation, type Stage } from './stages.js'
 
@@ -18,6 +22,10 @@ export interface ToolCtx {
   staging: Staging
   conversation: Conversation
   emit: (event: ChatEvent) => void
+  /** Blobs y datos del sitio para `create_proposal`, que escribe fuera del área temporal. */
+  store: VersionStore
+  site: SiteInfo
+  proposals: ProposalStore
 }
 
 interface ToolDef {
@@ -54,9 +62,30 @@ function decodeText(data: Buffer): string | null {
   }
 }
 
+const proposalSchema = z.object({
+  title: z.string().trim().min(1).max(80),
+  rationale: z.string().trim().min(1).max(500),
+  axes: axesSchema,
+  files: z.array(z.object({ path: z.string().max(300), content: z.string().max(MAX_CONTENT) })).min(1).max(MAX_FILES),
+})
+
+/** Valida rutas y tamaños como una escritura del área temporal y guarda los blobs. */
+function proposalManifest(store: VersionStore, files: { path: string; content: string }[], into: Manifest): void {
+  const data = new Map<string, Buffer>()
+  for (const f of files) {
+    const p = normalizePath(f.path)
+    if (data.has(p)) throw new ToolError(`${p} está repetido`)
+    const bytes = Buffer.from(f.content, 'utf8')
+    if (bytes.length > MAX_FILE_BYTES) throw new LimitError(`el archivo ${p} pesa ${bytes.length} bytes; el máximo es ${MAX_FILE_BYTES}`)
+    data.set(p, bytes)
+  }
+  if (!data.has('index.html')) throw new ToolError('la propuesta necesita un index.html (la portada)')
+  for (const [p, bytes] of data) into[p] = store.putBlob(bytes)
+}
+
 /**
  * Registro de herramientas: cada una declara en qué etapas existe. Las próximas
- * (`create_proposal`, `use_attachment`, `fetch_url`, búsqueda web) se suman acá.
+ * (`use_attachment`, `fetch_url`, búsqueda web) se suman acá.
  */
 const REGISTRY: ToolDef[] = [
   {
@@ -99,6 +128,32 @@ const REGISTRY: ToolDef[] = [
           const brief = guard(() => ctx.conversation.saveBrief(input))
           ctx.emit({ type: 'brief-pending', brief })
           return { saved: true, note: 'Brief guardado. Esperá a que el usuario lo confirme o pida cambios.' }
+        },
+      }),
+  },
+  {
+    name: 'create_proposal',
+    stages: ['proposals'],
+    create: (ctx) =>
+      tool({
+        description:
+          'Crea una propuesta de diseño: una página real (al menos `index.html`; sumá `styles.css` con Tailwind y parciales si hacen falta) que el usuario ve en la galería. `axes` declara en qué se diferencia de las otras: tipografía, estructura, color y tono. `rationale` es una línea que la justifica desde el brief. No modifica el sitio.',
+        inputSchema: proposalSchema,
+        execute: async (input) => {
+          const manifest: Manifest = {}
+          return withPendingManifest(manifest, async () => {
+            guard(() => proposalManifest(ctx.store, input.files, manifest))
+            const fin = await finalizeManifest(ctx.store, manifest, ctx.site)
+            const proposal = ctx.proposals.create({ title: input.title, rationale: input.rationale, axes: input.axes, manifest: fin.manifest, errors: fin.errors })
+            ctx.emit({ type: 'proposal', proposal: summarize(proposal) })
+            if (fin.errors.length === 0) return { id: proposal.id, round: proposal.round, errors: [] }
+            return {
+              id: proposal.id,
+              round: proposal.round,
+              errors: fin.errors,
+              note: 'La propuesta tiene errores y el usuario no la puede usar. Corregilos y volvé a llamar create_proposal.',
+            }
+          })
         },
       }),
   },

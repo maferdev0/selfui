@@ -191,7 +191,7 @@ function htmlResult(status: 200 | 404 | 500, body: string): PageResult {
  * Las páginas reciben `page.path = pageUrl(ruta)`; la de 404 recibe la URL pedida.
  * Con `cache` (que debe ser de este nodo) las páginas 200 se renderizan una sola vez.
  */
-export async function renderPage(node: VNode, store: VersionStore, urlPath: string, site: SiteInfo, cache?: PageCache): Promise<PageResult> {
+export async function renderPage(node: Pick<VNode, 'id' | 'manifest'>, store: VersionStore, urlPath: string, site: SiteInfo, cache?: PageCache): Promise<PageResult> {
   const manifest = node.manifest
   const path = resolvePath(manifest, urlPath)
   if (path !== null && !isHtml(path)) {
