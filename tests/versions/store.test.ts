@@ -202,7 +202,7 @@ describe('VersionStore', () => {
     s.archiveBranch(b.id) // a queda como única punta
     expect(s.tips().map((t) => t.id)).toEqual([a.id])
     const a2 = c(a.id)
-    expect(s.forkDepth(a2.id)).toBe(1)
+    expect(s.forkDepth(a2.id)).toBe(0)
     expect(s.tips().map((t) => t.id)).toEqual([a2.id])
   })
   it('getBlob en memoria devuelve una copia', () => {
@@ -219,22 +219,74 @@ describe('VersionStore', () => {
     expect(s.get(a.id)!.archived).toBe(false)
     expect(s.tips().map((t) => t.id)).toEqual([a.id])
   })
-  it('forkDepth: tronco 0, rama 1, rama de rama 2', () => {
+  it('forkDepth se mide contra la línea principal: tronco 0, rama 1, rama de rama 2', () => {
     const a = c(null), b = c(a.id), b1 = c(b.id)
     const x = c(a.id), x1 = c(x.id)
     const y = c(x.id)
+    // Borrador en y: el tronco es a → x → y.
+    expect([a, x, y].map((v) => s.forkDepth(v.id))).toEqual([0, 0, 0])
+    expect([b, b1, x1].map((v) => s.forkDepth(v.id))).toEqual([1, 1, 1])
+    // Ir a b1 convierte su camino en el tronco; lo que era tronco pasa a rama y su bifurcación a nivel 2.
+    s.goto(b1.id)
     expect([a, b, b1].map((v) => s.forkDepth(v.id))).toEqual([0, 0, 0])
-    expect(s.forkDepth(x.id)).toBe(1)
-    expect(s.forkDepth(x1.id)).toBe(1)
-    expect(s.forkDepth(y.id)).toBe(2)
+    expect([x, y, x1].map((v) => s.forkDepth(v.id))).toEqual([1, 1, 2])
   })
-  it('ForkDepthError al superar maxForkDepth', () => {
+  it('ForkDepthError solo si la bifurcación deja una rama viva más anidada que maxForkDepth', () => {
     settings.set('maxForkDepth', 1)
-    const a = c(null), b = c(a.id)
-    const x = c(a.id) // nivel 1
-    c(x.id) // sigue en nivel 1
-    expect(() => c(x.id)).toThrow(ForkDepthError) // nivel 2
+    const a = c(null), b = c(a.id), b1 = c(b.id)
+    const x = c(a.id) // b → b1 pasa a ser rama de nivel 1
+    c(x.id) // extender la punta nunca falla
+    s.goto(b1.id) // la línea vieja (x) cuelga en el nivel 1
+    s.goto(b.id)
+    // Bifurcar en b: b1 pasaría a nivel 1 y x seguiría en 1 → se puede.
     expect(() => c(b.id)).not.toThrow()
+    // Ahora el tronco es a → b → nuevo; bifurcar en a deja x en 1, b1 en 2 → no.
+    s.goto(a.id)
+    let err: unknown
+    try {
+      c(a.id)
+    } catch (e) {
+      err = e
+    }
+    expect(err).toBeInstanceOf(ForkDepthError)
+    expect((err as Error).message).toMatch(/Archivá las ramas más profundas o subí el límite/)
+    s.archiveBranch(b1.id)
+    expect(() => c(a.id)).not.toThrow()
+  })
+  it('extender la línea principal nunca se rechaza aunque el árbol ya esté más anidado que el máximo', () => {
+    const a = c(null), b = c(a.id)
+    const x = c(a.id), x1 = c(x.id)
+    s.goto(x.id)
+    c(x.id) // x1 queda en nivel 1, b en 1
+    s.goto(b.id) // ahora x → … en 1 y x1 en 2
+    settings.set('maxForkDepth', 0)
+    expect(Math.max(...s.forkLevels().values())).toBe(2)
+    expect(() => c(b.id)).not.toThrow()
+    expect(() => c(s.draft()!.id)).not.toThrow()
+    expect(s.forkDepth(x1.id)).toBe(2)
+  })
+  it('deshacer, cambiar, archivar lo abandonado y seguir: nunca choca con los límites por defecto', () => {
+    c(null)
+    c(s.draft()!.id)
+    for (let round = 0; round < 15; round++) {
+      const abandoned = s.draft()!.id
+      s.undo()
+      expect(() => c(s.draft()!.id)).not.toThrow()
+      s.archiveBranch(abandoned)
+      expect(() => c(s.draft()!.id)).not.toThrow()
+    }
+    expect(s.tips()).toHaveLength(1)
+    expect(Math.max(...s.forkLevels().values())).toBe(1) // solo lo archivado, al mostrarlo
+    expect(s.forkDepth(s.draft()!.id)).toBe(0)
+  })
+  it('assertCanCommit comprueba los límites sin escribir nada', () => {
+    settings.set('maxBranches', 1)
+    const a = c(null), b = c(a.id)
+    s.undo()
+    const before = s.tree()
+    expect(() => s.assertCanCommit(b.id)).not.toThrow()
+    expect(() => s.assertCanCommit(a.id)).toThrow(BranchLimitError)
+    expect(s.tree()).toEqual(before)
   })
   it('mainLine sigue al borrador tras goto a otra rama', () => {
     const a = c(null), b = c(a.id), b1 = c(b.id)

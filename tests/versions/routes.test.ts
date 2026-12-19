@@ -76,14 +76,23 @@ describe('GET /api/versions', () => {
     expect(body.limits).toEqual({ historyDepth: 10, maxForkDepth: 10, maxBranches: 20 })
   })
 
-  it('la profundidad de bifurcación y la cantidad de hijos salen del almacén', async () => {
+  it('el nivel de bifurcación se mide contra la línea principal actual; la cantidad de hijos sale del almacén', async () => {
     const [a, b] = await linear()
     const fork = await commitSite(deps.store, site('rama'), a.id)
-    const nodes = (await json(call('GET', '/api/versions'))).nodes as Record<string, unknown>[]
-    const byId = new Map(nodes.map((n) => [n.id, n]))
-    expect(byId.get(a.id)).toMatchObject({ childCount: 2 })
+    const levels = async () => {
+      const nodes = (await json(call('GET', '/api/versions'))).nodes as Record<string, unknown>[]
+      return new Map(nodes.map((n) => [n.id, n]))
+    }
+    // El borrador está en la rama nueva: ella es el tronco y la continuación vieja pasa a nivel 1.
+    let byId = await levels()
+    expect(byId.get(a.id)).toMatchObject({ childCount: 2, forkDepth: 0 })
+    expect(byId.get(b.id)).toMatchObject({ forkDepth: 1 })
+    expect(byId.get(fork.id)).toMatchObject({ forkDepth: 0, childCount: 0 })
+    expect(await json(call('GET', `/api/versions/${b.id}`))).toMatchObject({ forkDepth: 1 })
+    await call('POST', `/api/versions/${b.id}/goto`)
+    byId = await levels()
     expect(byId.get(b.id)).toMatchObject({ forkDepth: 0 })
-    expect(byId.get(fork.id)).toMatchObject({ forkDepth: 1, childCount: 0 })
+    expect(byId.get(fork.id)).toMatchObject({ forkDepth: 1 })
   })
 })
 

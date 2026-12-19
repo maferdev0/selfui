@@ -54,8 +54,10 @@ export function createVersionRoutes(deps: Pick<Deps, 'db' | 'engine' | 'store' |
     const { nodes, draftId, publishedId } = store.tree()
     const children = new Map<string, number>()
     for (const n of nodes) if (n.parentId) children.set(n.parentId, (children.get(n.parentId) ?? 0) + 1)
+    // Niveles medidos contra la línea principal de ahora, con la misma regla que dibuja la consola.
+    const levels = store.forkLevels()
     return c.json({
-      nodes: nodes.map((n) => listView(n, { forkDepth: store.forkDepth(n.id), childCount: children.get(n.id) ?? 0 })),
+      nodes: nodes.map((n) => listView(n, { forkDepth: levels.get(n.id) ?? 0, childCount: children.get(n.id) ?? 0 })),
       draftId,
       publishedId,
       mainLine: store.mainLine(),

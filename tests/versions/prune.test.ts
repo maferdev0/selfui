@@ -57,18 +57,24 @@ describe('prune', () => {
     expect(s.get(other.id)).not.toBeNull()
     expect(s.get(vs[0]!.id)).not.toBeNull()
   })
-  it('rama que nace de un ancestro podado sobrevive', () => {
+  it('rama que nace de un ancestro podado sobrevive y los niveles se miden después de la poda', () => {
     const vs = chain(null, 15)
     const branch = chain(vs[1]!.id, 2)
-    const before = s.forkDepth(branch[0]!.id)
+    // El borrador está en la rama: es la línea principal y la cadena vieja cuelga en el nivel 1.
+    expect(s.forkDepth(branch[0]!.id)).toBe(0)
+    expect(s.forkDepth(vs[14]!.id)).toBe(1)
     prune(s, 1)
     expect(s.get(vs[1]!.id)).toBeNull()
     expect(s.get(branch[1]!.id)).not.toBeNull()
     const b0 = s.get(branch[0]!.id)!
     expect(b0.parentId).toBeNull()
     expect(b0.parentPruned).toBe(true)
-    expect(s.forkDepth(branch[0]!.id)).toBe(before)
-    expect(before).toBe(1)
+    expect(s.forkDepth(branch[0]!.id)).toBe(0)
+    expect(s.forkDepth(vs[14]!.id)).toBe(1)
+    // Tras ir a la otra punta, los niveles se dan vuelta: nada queda fijo del momento de crear.
+    s.goto(vs[14]!.id)
+    expect(s.forkDepth(vs[14]!.id)).toBe(0)
+    expect(s.forkDepth(branch[1]!.id)).toBe(1)
   })
   it('borra blobs huérfanos y conserva los compartidos', () => {
     const shared = s.putBlob(Buffer.from('compartido'))

@@ -21,6 +21,7 @@
   "exclude": [
     "tests/e2e/**",
     "tests/web/sse.test.ts",
-    "tests/web/layout.test.ts"
+    "tests/web/layout.test.ts",
+    "tests/web/forkLevels.test.ts"
   ]
 }

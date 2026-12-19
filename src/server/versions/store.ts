@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, w
 import { join } from 'node:path'
 import type { Db } from '../db.js'
 import type { Settings } from '../settings.js'
+import { forkLevels } from './forkLevels.js'
 
 /** ruta → sha256 */
 export type Manifest = Record<string, string>
@@ -23,8 +24,19 @@ export interface VNode {
 
 export class ForkDepthError extends Error {
   constructor(depth: number, max: number) {
-    super(`la versión quedaría en el nivel de bifurcación ${depth}; el máximo es ${max}`)
+    super(
+      `con esta bifurcación quedaría una rama viva anidada a ${depth} niveles del tronco; el máximo es ${max}. ` +
+        'Archivá las ramas más profundas o subí el límite en Ajustes → Historial.',
+    )
     this.name = 'ForkDepthError'
+  }
+}
+
+/** Mover el borrador a una versión archivada: ni ir a ella ni rehacer hacia ella. */
+export class ArchivedNodeError extends Error {
+  constructor(id: string) {
+    super(`la versión ${id} está archivada`)
+    this.name = 'ArchivedNodeError'
   }
 }
 
@@ -188,29 +200,54 @@ export class VersionStore {
     return (this.db.prepare('SELECT COUNT(*) AS n FROM version_nodes WHERE parent_id IS ? AND archived = 0').get(id) as { n: number }).n
   }
 
+  /**
+   * Si un nodo hijo de `parentId` abriría una rama: el padre ya tiene hijos vivos (su continuación
+   * pasaría a dibujarse como rama), está archivado (agrega una punta), o es una raíz nueva junto a
+   * otras vivas. Extender la punta no abre nada.
+   */
+  private opensBranch(parentId: string | null): boolean {
+    if (parentId === null) return this.liveChildCount(null) > 0
+    return this.mustRow(parentId).archived === 1 || this.liveChildCount(parentId) > 0
+  }
+
+  /**
+   * Los límites del árbol para un nodo nuevo hijo de `parentId`, sin escribir nada; `commit` los
+   * vuelve a comprobar. Solo una bifurcación puede fallar: con más ramas vivas que `maxBranches`
+   * (`BranchLimitError`) o si el árbol resultante, con el nodo nuevo como borrador, tendría una
+   * rama viva anidada a más de `maxForkDepth` niveles de la línea principal (`ForkDepthError`).
+   */
+  assertCanCommit(parentId: string | null): void {
+    if (!this.opensBranch(parentId)) return
+    const maxForkDepth = this.settings.get('maxForkDepth')
+    const depth = this.depthAfterFork(parentId)
+    if (depth > maxForkDepth) throw new ForkDepthError(depth, maxForkDepth)
+    const maxBranches = this.settings.get('maxBranches')
+    if (this.tips().length >= maxBranches) throw new BranchLimitError(maxBranches)
+  }
+
+  /** Anidamiento máximo de las ramas vivas si se confirmara un hijo de `parentId` y pasara a ser el borrador. */
+  private depthAfterFork(parentId: string | null): number {
+    const rows = this.db.prepare('SELECT id, parent_id, archived FROM version_nodes ORDER BY seq').all() as Pick<Row, 'id' | 'parent_id' | 'archived'>[]
+    const nodes = rows.map((r) => ({ id: r.id, parentId: r.parent_id, archived: r.archived === 1 }))
+    const byId = new Map(nodes.map((n) => [n.id, n]))
+    const line: string[] = []
+    for (let cur = parentId ? byId.get(parentId) : undefined; cur; cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
+      // `commit` desarchiva los ancestros del nodo nuevo.
+      cur.archived = false
+      line.unshift(cur.id)
+    }
+    const fresh = '\0nuevo'
+    nodes.push({ id: fresh, parentId, archived: false })
+    line.push(fresh)
+    return Math.max(0, ...forkLevels(nodes, line, []).values())
+  }
+
   commit(a: { parentId: string | null; manifest: Manifest; summary: string; messageId?: string; errors?: string[] }): VNode {
     return this.db.transaction(() => {
       for (const [path, hash] of Object.entries(a.manifest)) {
         if (!this.blobs.has(hash)) throw new Error(`el manifiesto referencia un blob inexistente: ${path} → ${hash}`)
       }
-      const anyNode = this.db.prepare('SELECT 1 FROM version_nodes LIMIT 1').get() !== undefined
-      let forkDepth: number
-      let opensBranch: boolean
-      if (a.parentId === null) {
-        // Raíces hermanas: la primera es el tronco; las siguientes cuentan como bifurcación.
-        forkDepth = anyNode ? 1 : 0
-        opensBranch = anyNode
-      } else {
-        const parent = this.mustRow(a.parentId)
-        const hasChildren = this.db.prepare('SELECT 1 FROM version_nodes WHERE parent_id = ? LIMIT 1').get(a.parentId) !== undefined
-        forkDepth = parent.fork_depth + (hasChildren ? 1 : 0)
-        // Un padre archivado no es punta: colgarle un hijo vivo agrega una punta.
-        opensBranch = parent.archived === 1 || this.liveChildCount(a.parentId) > 0
-      }
-      const maxForkDepth = this.settings.get('maxForkDepth')
-      if (forkDepth > maxForkDepth) throw new ForkDepthError(forkDepth, maxForkDepth)
-      const maxBranches = this.settings.get('maxBranches')
-      if (opensBranch && this.tips().length >= maxBranches) throw new BranchLimitError(maxBranches)
+      this.assertCanCommit(a.parentId)
 
       const id = newId()
       const seq = (this.db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM version_nodes').get() as { s: number }).s
@@ -219,7 +256,8 @@ export class VersionStore {
           `INSERT INTO version_nodes (id, seq, parent_id, manifest, summary, message_id, created_at, errors, fork_depth)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
         )
-        .run(id, seq, a.parentId, JSON.stringify(a.manifest), a.summary, a.messageId ?? null, Date.now(), JSON.stringify(a.errors ?? []), forkDepth)
+        // `fork_depth` ya no se usa: el nivel se mide contra la línea principal (`forkLevels`).
+        .run(id, seq, a.parentId, JSON.stringify(a.manifest), a.summary, a.messageId ?? null, Date.now(), JSON.stringify(a.errors ?? []), 0)
       if (a.parentId !== null) {
         this.db.prepare('UPDATE version_nodes SET redo_child_id = ? WHERE id = ?').run(id, a.parentId)
         // Ningún nodo archivado puede quedar con un hijo vivo.
@@ -266,14 +304,21 @@ export class VersionStore {
       if (!id) return null
       const childId = this.mustRow(id).redo_child_id
       const child = childId ? this.get(childId) : null
+      if (child?.archived) {
+        // Rehacer nunca lleva a una versión archivada; el puntero viejo se olvida.
+        this.db.prepare('UPDATE version_nodes SET redo_child_id = NULL WHERE id = ?').run(id)
+        return null
+      }
       if (!child) return null
       this.setDraft(child.id)
       return child
     })()
   }
 
-  goto(id: string): VNode {
+  /** Mueve el borrador a `id`; con `allowArchived` falso (la acción del usuario) una versión archivada lanza `ArchivedNodeError`. */
+  goto(id: string, opts: { allowArchived?: boolean } = {}): VNode {
     const node = toNode(this.mustRow(id))
+    if (node.archived && opts.allowArchived === false) throw new ArchivedNodeError(id)
     this.setDraft(id)
     return node
   }
@@ -301,9 +346,12 @@ export class VersionStore {
       const draftId = this.pointers().draft_id
       if (tipId === draftId) throw new Error('no se puede archivar la rama del borrador')
       const mark = this.db.prepare('UPDATE version_nodes SET archived = 1 WHERE id = ?')
+      // Un `redo_child_id` que apunte a lo archivado llevaría el borrador ahí: se olvida.
+      const clearRedo = this.db.prepare('UPDATE version_nodes SET redo_child_id = NULL WHERE redo_child_id = ?')
       let cur: Row | undefined = tip
       while (cur && cur.id !== draftId && this.liveChildCount(cur.id) === 0) {
         mark.run(cur.id)
+        clearRedo.run(cur.id)
         cur = cur.parent_id ? this.row(cur.parent_id) : undefined
       }
     })()
@@ -344,16 +392,31 @@ export class VersionStore {
     let id = this.pointers().draft_id
     while (id) {
       const next: string | null = this.mustRow(id).redo_child_id
-      if (!next || out.includes(next)) break
+      if (!next || out.includes(next) || this.mustRow(next).archived === 1) break
       out.push(next)
       id = next
     }
     return out
   }
 
-  /** Veces que el camino desde la raíz toma un hijo que no es el primero; fijado al crear el nodo. */
+  /**
+   * Nivel de bifurcación de cada nodo contra la línea principal actual (ver `forkLevels`): el de
+   * las ramas vivas sin contar las archivadas; el de cada archivada, como se dibuja al mostrarlas.
+   */
+  forkLevels(): Map<string, number> {
+    const nodes = (this.db.prepare('SELECT id, parent_id, archived FROM version_nodes ORDER BY seq').all() as Pick<Row, 'id' | 'parent_id' | 'archived'>[]).map(
+      (r) => ({ id: r.id, parentId: r.parent_id, archived: r.archived === 1 }),
+    )
+    const main = this.mainLine()
+    const redo = this.redoPath()
+    const live = forkLevels(nodes, main, redo)
+    for (const [id, level] of forkLevels(nodes, main, redo, true)) if (!live.has(id)) live.set(id, level)
+    return live
+  }
+
   forkDepth(id: string): number {
-    return this.mustRow(id).fork_depth
+    this.mustRow(id)
+    return this.forkLevels().get(id) ?? 0
   }
 
   diff(a: string, b: string): { added: string[]; removed: string[]; changed: string[] } {
