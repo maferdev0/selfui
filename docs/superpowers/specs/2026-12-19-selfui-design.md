@@ -1,6 +1,6 @@
 # selfui — diseño
 
-Fecha: 2026-12-19 · Estado: pendiente de aprobación
+Fecha: 2026-12-19 · Estado: aprobado por Martín el 2026-12-19, con sus cambios incorporados
 
 ## Intención
 
@@ -31,8 +31,9 @@ parecer de plantilla.
 
 ## No-objetivos (primera entrega)
 
-- Usuarios adicionales y códigos de acceso para visitantes (segunda etapa;
-  el esquema de datos ya los contempla).
+- Usuarios adicionales y códigos de acceso para visitantes. Hay un único
+  usuario, definido en la instalación.
+- Varias conversaciones.
 - Que la IA escriba código de servidor (posible tercera etapa).
 - Varios sitios por instalación, e-commerce, sincronización con GitHub.
 
@@ -102,7 +103,7 @@ Un solo contenedor Node 22 + TypeScript. Un volumen en `/data`.
 - Mientras no exista un admin, cada arranque genera una clave de instalación
   nueva y la imprime en los logs en un bloque bien visible. Solo se guarda
   su hash.
-- En `admin.<dominio>` se pega la clave, se crea el admin (email +
+- En `admin.<dominio>` se pega la clave, se crea el único usuario (nombre de usuario +
   contraseña, argon2id) y la clave queda invalidada para siempre.
 - Sesión por cookie `HttpOnly`, `Secure`, `SameSite=Strict`, limitada al
   host de admin. Límite de intentos en clave inicial y login.
@@ -118,8 +119,8 @@ Un solo contenedor Node 22 + TypeScript. Un volumen en `/data`.
 
 Funciones: streaming con detener y regenerar, editar un mensaje anterior,
 Markdown con tablas y código resaltado, enlaces, imágenes en línea,
-adjuntos por arrastrar/soltar/pegar, historial con títulos automáticos,
-selector de modelo y de esfuerzo por conversación, interruptor de búsqueda
+adjuntos por arrastrar/soltar/pegar, historial completo con búsqueda,
+selector de modelo y de esfuerzo (se pueden cambiar en cualquier momento), interruptor de búsqueda
 web, y las llamadas a herramientas visibles y plegables.
 
 - **Modelos:** la lista se obtiene de cada proveedor con la clave cargada,
@@ -136,31 +137,43 @@ web, y las llamadas a herramientas visibles y plegables.
 - **Panel lateral:** vista previa del borrador, redimensionable, con
   conmutador escritorio/móvil.
 
-## Las dos reglas estructurales
+## Una sola conversación y las dos reglas estructurales
 
-Cada conversación tiene una etapa guardada en base de datos. Las
-herramientas que el modelo recibe dependen de la etapa, así que no puede
-saltearse el orden aunque se lo pidan.
+**Decisión de Martín:** en la primera versión no hay lista de
+conversaciones. `admin.<dominio>` muestra una única conversación continua:
+es el chat de la instalación, con su sesión y su compactación.
+
+- **Compactación:** cuando el contexto se acerca al límite del modelo, los
+  mensajes viejos se resumen para el modelo. El usuario sigue viendo y
+  pudiendo recorrer el historial completo. El brief, el manual de estilo y
+  el estado actual del sitio se inyectan siempre, compactado o no. Hay
+  además un botón para compactar a mano.
+- La conversación tiene una etapa guardada en base de datos. Las
+  herramientas que recibe el modelo dependen de la etapa, así que el orden
+  no se puede saltear aunque se lo pidan.
 
 | Etapa | Qué hace el chat | Herramientas disponibles |
 |---|---|---|
-| **Brief** | Pregunta para quién es, qué debe lograr, referencias, tono. | lectura, web, `save_brief` |
+| **Brief** | Al abrirse por primera vez, el chat toma la iniciativa y guía: para quién es, qué debe lograr, referencias, tono. | lectura, web, `save_brief` |
 | **Propuestas** | Arma 2–3 direcciones de diseño como páginas reales. | lo anterior + `create_proposal` |
-| **Desarrollo** | Construye sobre la dirección elegida. | lo anterior + archivos, colecciones, formularios |
+| **Desarrollo** | Construye sobre la dirección elegida. Queda aquí en adelante. | lo anterior + archivos, colecciones, formularios |
 
-- El paso de Brief a Propuestas ocurre con `save_brief`. El paso a
-  Desarrollo solo lo da **el usuario** con un botón sobre una propuesta
-  ("Usar esta", o "Mezclar" con una nota).
-- Las propuestas se escriben en un espacio aparte, no en el árbol del
-  sitio. Se ven lado a lado en la consola. Deben diferir en ejes declarados
-  (tipografía, estructura, color, tono) y cada una lleva una línea de
-  justificación.
-- **Cambios sobre un sitio existente:** el brief puede ser de una línea y la
-  propuesta es un `propose_change` (qué se va a tocar y cómo se verá) que el
-  usuario aprueba con un clic. Mismo mecanismo, sin fricción.
-- El brief del sitio y el **manual de estilo** resultante de la propuesta
-  elegida (fuentes, paleta, espaciado, tono, lo que no se hace) se guardan y
-  se inyectan en todas las conversaciones.
+- **Brief:** el primer mensaje lo escribe el chat, no el usuario.
+  `save_brief` muestra el brief como tarjeta y exige confirmación del
+  usuario antes de pasar de etapa. El servidor rechaza briefs vacíos.
+- **Propuestas (decisión de Martín):** el usuario puede elegir una de las
+  propuestas o pedir más ("Generar más", con nota opcional). Las nuevas se
+  suman a la galería; las anteriores siguen disponibles. Deben diferir en
+  ejes declarados (tipografía, estructura, color, tono) y cada una lleva
+  una línea de justificación. Se escriben en un espacio aparte, con el
+  mismo formato de blobs y manifiesto que los nodos, y se ven lado a lado.
+- El paso a Desarrollo solo lo da **el usuario** con "Usar esta". Los
+  archivos de la propuesta pasan a ser el primer nodo, y la primera acción
+  obligatoria del modelo es `save_style_guide`: el manual de estilo
+  (fuentes, paleta, espaciado, tono, lo que no se hace).
+- **Rediseño:** un botón "Nuevas propuestas" devuelve la conversación a la
+  etapa Propuestas sin perder el sitio actual. Al elegir una, nace una rama
+  y se reemplaza el manual de estilo.
 - El prompt del sistema incluye una lista explícita de patrones genéricos a
   evitar y obliga a partir de las referencias del usuario.
 
@@ -172,7 +185,7 @@ saltearse el orden aunque se lo pidan.
   (cabecera, pie) y mostrar colecciones del lado del servidor (bueno para
   SEO), sin dar a la IA ejecución de código en el servidor.
 - **Colecciones:** tipos de contenido definidos por la IA (campos con tipo)
-  con sus entradas en SQLite. Editables por chat y desde una tabla simple
+  con sus entradas como archivos JSON en el árbol. Editables por chat y desde una tabla simple
   en la consola.
 - **Formularios:** la IA declara un formulario (campos, validación); el
   servidor expone el endpoint, valida, aplica honeypot y límite por IP, y
@@ -187,7 +200,7 @@ saltearse el orden aunque se lo pidan.
 ## Control de versiones
 
 - Cada turno del asistente que modifica archivos cierra en **un nodo**:
-  un manifiesto `ruta → hash` más padre, conversación, mensaje, resumen de
+  un manifiesto `ruta → hash` más padre, mensaje, resumen de
   una línea y fecha. Los contenidos van una sola vez a `blobs/`.
 - Un puntero **borrador** indica el nodo actual. **Deshacer** lo mueve al
   padre; **rehacer** al hijo por el que se venía. Un cambio nuevo desde un
@@ -201,10 +214,8 @@ saltearse el orden aunque se lo pidan.
   niveles o menos de la punta de alguna rama. Los más viejos se podan y sus
   contenidos huérfanos se borran. Nunca se podan el nodo publicado ni los
   fijados. Ajustes configurables: profundidad, y máximo de ramas vivas.
-- **Qué no entra al árbol:** entradas de colecciones, envíos de formularios
-  y subidas. Volver a una versión vieja cambia el diseño, no borra
-  contenido. La definición de colecciones y formularios sí va en archivos y
-  por lo tanto se versiona.
+- **Qué no entra al árbol:** envíos de formularios y adjuntos del chat.
+  Diseño y contenido (colecciones incluidas) sí se versionan.
 
 ## La consola
 
@@ -231,7 +242,7 @@ interfaz en español e inglés.
 ## Pruebas
 
 Vitest para: almacén de versiones (ramas, deshacer/rehacer, poda),
-bloqueo de herramientas por etapa, clave inicial y sesiones, ruteo por
+bloqueo de herramientas por etapa, compactación, clave inicial y sesiones, ruteo por
 host, formularios. Playwright para el recorrido completo: instalación →
 chat con un modelo simulado → propuesta → desarrollo → publicar → ver el
 sitio público.
@@ -248,29 +259,7 @@ sitio público.
 
 ## Precisiones (decisiones de Claude tras la revisión)
 
-**Alcance de las etapas.** Las reglas son por conversación, tal como las
-enunció Martín: brief al comenzar la conversación, propuestas antes de
-desarrollar. Una vez en Desarrollo, la conversación sigue ahí.
-- `save_brief` muestra el brief como tarjeta y exige confirmación del
-  usuario ("Está bien" / corregir) antes de pasar de etapa. El servidor
-  rechaza briefs vacíos.
-- El brief y el manual de estilo **del sitio** se crean en la primera
-  conversación. Las siguientes guardan un brief propio de la conversación y
-  no pisan los del sitio.
-- En un sitio ya existente, la conversación nueva ofrece dos caminos:
-  "Cambio" (brief de una línea + `propose_change`) o "Rediseño" (propuestas
-  completas; al elegir una se reemplaza el manual de estilo, y el anterior
-  queda en el nodo viejo).
-- "Usar esta": los archivos de la propuesta pasan a ser el primer nodo de
-  esa rama, y el modelo debe llamar `save_style_guide` (obligatoria, es la
-  primera acción de Desarrollo) para dejar escrito el manual. Las
-  propuestas usan el mismo formato de blobs y manifiesto que los nodos.
-- "Mezclar": genera una propuesta nueva combinada, que también hay que
-  aprobar. No saltea el "ver antes de construir".
-
 **Chat y árbol.**
-- Un solo borrador y un candado de escritura: solo una conversación
-  modifica archivos a la vez; otra que lo intente recibe aviso.
 - Durante un turno los cambios van a un área temporal. Si el turno termina
   bien se cierra el nodo; si se detiene o falla, se descarta todo.
 - Editar o regenerar un mensaje que produjo un nodo mueve el borrador al
@@ -280,13 +269,16 @@ desarrollar. Una vez en Desarrollo, la conversación sigue ahí.
   cambiaron") y el modelo debe releer antes de editar.
 
 **Colecciones y formularios frente a versiones.**
-- Las entradas se guardan como JSON sin esquema rígido y se leen con
-  tolerancia: campo que falta → vacío; campo que sobra → se ignora. Un
-  cambio de definición nunca borra ni reescribe entradas.
-- Volver a un nodo sin la definición de una colección la oculta; las
-  entradas quedan guardadas y reaparecen si la definición vuelve.
-- Los envíos públicos se validan con la definición del nodo **publicado**.
-  Los envíos de un formulario que ya no existe quedan en la bandeja.
+- **Decisión de Martín:** todo cambio de contenido o de diseño genera una
+  versión. Por eso las colecciones (definición y entradas) viven como
+  archivos JSON dentro del árbol. Editar una entrada desde la tabla de la
+  consola también cierra un nodo.
+- Las entradas se leen con tolerancia: campo que falta → vacío; campo que
+  sobra → se ignora.
+- Lo único fuera del árbol son los envíos de formularios (datos de
+  visitantes) y los adjuntos del chat. Los envíos públicos se validan con
+  la definición del nodo **publicado**; los de un formulario que ya no
+  existe quedan en la bandeja.
 - Un error de plantilla en una página se detecta al cerrar el nodo (se
   renderizan todas las páginas); un nodo con errores no se puede publicar.
 
