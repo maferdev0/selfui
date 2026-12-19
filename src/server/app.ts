@@ -7,8 +7,9 @@ import type { Db } from './db.js'
 import type { Settings } from './settings.js'
 import { hostKind } from './host.js'
 import { createAuthRoutes, originGuard } from './auth/routes.js'
+import { createProviderRoutes, type ProviderKeys } from './llm/keys.js'
 
-export type Deps = { config: Config; db: Db; settings: Settings }
+export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys }
 
 const PLACEHOLDER = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'site', 'placeholder.html'), 'utf8')
 
@@ -16,6 +17,7 @@ function createAdmin(deps: Deps): Hono {
   const admin = new Hono()
   admin.use('*', originGuard(deps.config))
   admin.route('/', createAuthRoutes(deps))
+  admin.route('/', createProviderRoutes(deps))
   admin.get('/api/health', (c) => c.json({ ok: true }))
   return admin
 }

@@ -4,10 +4,13 @@ import { openDb } from './db.js'
 import { Settings } from './settings.js'
 import { createApp } from './app.js'
 import { ensureInstallToken } from './auth/install.js'
+import { loadMasterKey } from './secrets.js'
+import { ProviderKeys } from './llm/keys.js'
 
 const config = loadConfig(process.env)
 const db = openDb(config.dataDir)
-const app = createApp({ config, db, settings: new Settings(db) })
+const masterKey = loadMasterKey(config)
+const app = createApp({ config, db, settings: new Settings(db), masterKey, keys: new ProviderKeys(db, masterKey) })
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`selfui escuchando en :${info.port} (sitio ${config.siteHost}, admin ${config.adminHost})`)
