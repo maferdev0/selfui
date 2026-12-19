@@ -8,8 +8,8 @@ import { Button } from './ui/Button'
 import { Notice } from './ui/Notice'
 import { Sheet } from './ui/Sheet'
 
-/** El chat (con Markdown y resaltado de código) se baja aparte: instalar y entrar no lo necesitan. */
-const Chat = lazy(() => import('./routes/Chat').then((m) => ({ default: m.Chat })))
+/** La consola (chat con Markdown y resaltado, versiones) se baja aparte: instalar y entrar no la necesitan. */
+const Console = lazy(() => import('./routes/Console').then((m) => ({ default: m.Console })))
 
 /** Qué pantalla toca según `/api/auth/state` y, con sesión, si ya se eligió modelo. */
 type Screen = { kind: 'loading' } | { kind: 'offline' } | { kind: 'install' } | { kind: 'login' } | { kind: 'setup' } | { kind: 'ready'; settings: SettingsView }
@@ -46,7 +46,7 @@ export function App() {
       {screen.kind === 'setup' ? <Setup onDone={done} /> : null}
       {screen.kind === 'ready' ? (
         <Suspense fallback={<Loading />}>
-          <Chat settings={screen.settings} onLogout={done} />
+          <Console settings={screen.settings} onLogout={done} />
         </Suspense>
       ) : null}
     </I18nProvider>

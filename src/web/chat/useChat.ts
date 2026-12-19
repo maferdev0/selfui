@@ -20,7 +20,8 @@ export type ChatProblem =
   | { kind: 'no_model' }
   | { kind: 'unsupported'; unsupported: string[]; suggestedModels: string[] }
   | { kind: 'turn'; message: string; code?: string; messageId: string | null }
-  | { kind: 'conflict'; code: string }
+  /** `retry`: lo que se puede volver a intentar tal cual (p. ej. tras archivar una rama). */
+  | { kind: 'conflict'; code: string; retry?: { kind: 'proposal'; id: string } }
   | { kind: 'compaction_failed' }
   | { kind: 'offline' }
   | { kind: 'reconnect_failed' }
@@ -239,6 +240,8 @@ export interface UseChat {
   loadOlder: () => Promise<void>
   attach: () => Promise<void>
   dismissProblem: () => void
+  /** Vuelve a pedir el estado (borrador incluido): tras deshacer, rehacer o ir a otra versión. */
+  refreshState: () => Promise<void>
 }
 
 /** Brief del estado, si está pendiente de confirmación. */
@@ -519,7 +522,15 @@ export function useChat({ reconnectDelaysMs = RECONNECT_DELAYS_MS }: UseChatOpti
 
   const regenerate = useCallback((id: string) => turn(() => post(`/api/chat/regenerate/${encodeURIComponent(id)}`)), [turn])
   const edit = useCallback((id: string, text: string) => turn(() => post(`/api/chat/edit/${encodeURIComponent(id)}`, { text })), [turn])
-  const useProposal = useCallback((id: string) => turn(() => post(`/api/proposals/${encodeURIComponent(id)}/use`)), [turn])
+  const useProposal = useCallback(
+    async (id: string) => {
+      const problem = await openTurn(() => post(`/api/proposals/${encodeURIComponent(id)}/use`))
+      // Al máximo de ramas: después de archivar una, "Usar esta" se puede reintentar igual.
+      if (problem?.kind === 'conflict' && problem.code === 'branch_limit') dispatch({ type: 'problem', problem: { ...problem, retry: { kind: 'proposal', id } } })
+      return problem === null
+    },
+    [openTurn],
+  )
   const moreProposals = useCallback((note?: string) => turn(() => post('/api/proposals/more', note ? { note } : {})), [turn])
 
   /** Acción JSON corta (sin stream): los 409 de siempre se muestran como problema. */
@@ -616,7 +627,8 @@ export function useChat({ reconnectDelaysMs = RECONNECT_DELAYS_MS }: UseChatOpti
       loadOlder,
       attach,
       dismissProblem,
+      refreshState,
     }),
-    [m, send, stop, regenerate, edit, confirmBrief, continueBrief, useProposal, moreProposals, discardProposal, redesign, compact, loadOlder, attach, dismissProblem],
+    [m, send, stop, regenerate, edit, confirmBrief, continueBrief, useProposal, moreProposals, discardProposal, redesign, compact, loadOlder, attach, dismissProblem, refreshState],
   )
 }

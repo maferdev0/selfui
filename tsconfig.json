@@ -20,6 +20,7 @@
   ],
   "exclude": [
     "tests/e2e/**",
-    "tests/web/sse.test.ts"
+    "tests/web/sse.test.ts",
+    "tests/web/layout.test.ts"
   ]
 }

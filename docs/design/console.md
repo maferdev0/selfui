@@ -147,8 +147,52 @@ en el proveedor simulado).
 - **Errores** siempre en la página: avisos con filete de acento junto al compositor, con la acción
   que corresponde (seguir el turno, elegir modelo, cambiar a un modelo sugerido, reintentar, continuar tras confirmar el brief).
 
+## Versiones (Tarea 16)
+
+Muestras a 2x en claro y oscuro: `versions-linear-*.png` (historial lineal), `versions-forks-*.png`
+(una rama desplegada y un brote), `versions-nested-*.png` (rama de una rama) y
+`versions-compare-*.png` (se regeneran con `npx tsx scripts/versions-screenshots.ts`).
+
+- **Consola con secciones**: la cabecera es común a todas las pantallas. Después de la marca, las
+  secciones (`Chat · Versiones`) en versalitas condensadas separadas por filetes; la actual lleva el
+  filete de acento debajo, como la etapa en la boleta. A la derecha, deshacer/rehacer (también
+  Ctrl/Cmd+Z y Shift+Ctrl/Cmd+Z fuera de los campos de texto), en el chat el id del borrador como
+  enlace al árbol, y **Publicar**, que siempre pasa por un diálogo que nombra la versión que queda en
+  línea y la que reemplaza. La conversación vive en la consola: un turno sigue al cambiar de
+  pantalla y el árbol se actualiza con cada versión nueva.
+- **El árbol son pruebas sucesivas de un pliego**, en cronología vertical (lo más nuevo arriba),
+  dibujado en SVG detrás de las filas. El **tronco** (raíz → borrador) es un filete de tinta de
+  3.5 px en el carril 0; las **ramas** salen de su versión de origen con un codo curvo en filete
+  fino; lo **deshecho** (camino de rehacer) sigue el tronco por encima del borrador en puntos y con
+  la fila atenuada y rotulada «deshecho».
+- **Brotes**: una rama plegada es una fila corta con filete de trazos, justo encima de su origen,
+  unida por un codo punteado y una marca ⊕: «RAMA PLEGADA · N VERSIONES», el resumen de la más
+  nueva y su hora. Tocarla la despliega (la rama toma el primer carril libre a la derecha y sus
+  propias bifurcaciones son brotes); «− Plegar rama» o la tecla `-` la vuelven a plegar. Lo
+  desplegado se recuerda en el navegador. Las filas y los filetes nuevos entran con una animación
+  corta (0 con movimiento reducido).
+- **Marcas de registro** (círculo con cruz) en lugar de puntos: el borrador en acento con trazo
+  grueso, el publicado lleno de acento, con errores con anillo de trazos. El estado siempre va
+  además escrito en sellos en la fila: BORRADOR (discontinuo), PUBLICADO (lleno), FIJADO (filete),
+  CON ERRORES (rayado), ARCHIVADA.
+- **Filas**: miniatura real (iframe aislado con su token, dibujado a 1280 px y reducido), id en
+  mono, sellos, resumen, hora relativa y archivos. Una miniatura se monta solo cerca de la vista y
+  como mucho 8 a la vez; las demás son un cuadro de prueba tachado con el id. Con la columna
+  angosta (comparando) la miniatura se achica y los textos se cortan con elipsis.
+- **Panel de la versión**: papel hundido a la derecha, antetítulo `VERSIÓN <id>`, resumen grande,
+  fecha, archivos y nivel de bifurcación, acciones (Ir aquí, Publicar, Fijar, Comparar con…,
+  Archivar rama), selector de página y la vista grande usable.
+- **Comparar**: «Comparar con…» deja un aviso fijo arriba del árbol hasta elegir la otra versión.
+  Dos cuadros lado a lado marcados A (la más vieja) y B, un solo selector de página para los dos y
+  debajo tres columnas en mono: agregados (+), quitados (−, tachados con filete de acento) y
+  cambiados (~).
+- **Límites**: al llegar al máximo de ramas vivas (en un turno o en «Usar esta») se abre un diálogo
+  con las ramas archivables (resumen, edad, cuántas versiones archiva) y, una vez archivada, un
+  «Reintentar». Compactar el historial pide confirmación con el conteo exacto antes de borrar.
+- **Teclado**: el árbol es `role="tree"` plano con `aria-level` y foco itinerante: ↑ ↓ recorren la
+  línea, ← → saltan entre una rama (o brote) y su origen, Enter elige o despliega, `-` pliega.
+
 ## Para las pantallas siguientes
 
-- Versiones: el tronco es un filete grueso de tinta, las ramas filetes finos; nodos como sellos;
-  el publicado lleva el sello lleno de acento.
+- La navegación de la cabecera (`console-nav`) se extiende con Contenido, Envíos, Archivos y Ajustes.
 - Contenido, envíos, archivos: tablas como la de proveedores.

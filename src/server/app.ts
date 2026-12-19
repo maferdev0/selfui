@@ -14,6 +14,7 @@ import { createChatRoutes } from './chat/routes.js'
 import { createProposalRoutes } from './proposals/routes.js'
 import { createAttachmentRoutes } from './attachments/routes.js'
 import { createSettingsRoutes } from './settingsRoutes.js'
+import { createVersionRoutes } from './versions/routes.js'
 import { consoleApp, type WebSource } from './console.js'
 import { createTestRoutes } from './testRoutes.js'
 
@@ -38,6 +39,7 @@ function createAdmin(deps: Deps, { web, testRoutes = false }: AppOptions): Hono 
   admin.route('/', createProposalRoutes(deps))
   admin.route('/', createAttachmentRoutes(deps))
   admin.route('/', createSettingsRoutes(deps))
+  admin.route('/', createVersionRoutes(deps))
   if (testRoutes) admin.route('/', createTestRoutes(deps))
   admin.get('/api/health', (c) => c.json({ ok: true }))
   // Lo último: la consola responde lo que ninguna ruta del servidor tomó.

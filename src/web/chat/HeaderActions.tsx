@@ -1,9 +1,50 @@
-import type { ChatState } from './types'
+import type { MouseEvent } from 'react'
+import { useT } from '../i18n'
+import { Button } from '../ui/Button'
+import { shortId, type UseVersions } from '../versions/useVersions'
+
+const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+const mod = isMac ? '⌘' : 'Ctrl+'
 
 /**
- * Lugar reservado en la cabecera del chat para deshacer, rehacer y publicar (los arma la tarea
- * del árbol de versiones). Recibe el estado de la conversación y si hay un turno en curso.
+ * Deshacer, rehacer y publicar el borrador, en la cabecera de la consola; en el chat, además, un
+ * enlace al árbol con el id del borrador. Nada de esto anda mientras corre un turno.
  */
-export function HeaderActions(_props: { state: ChatState | null; running: boolean }) {
-  return null
+export function HeaderActions({
+  versions,
+  running,
+  onPublish,
+  treeHref,
+  onOpenTree,
+}: {
+  versions: UseVersions
+  running: boolean
+  onPublish: () => void
+  /** Enlace al árbol de versiones (null en la propia pantalla de versiones). */
+  treeHref: string | null
+  onOpenTree: (e: MouseEvent<HTMLAnchorElement>) => void
+}) {
+  const t = useT()
+  const { draft, published, canUndo, canRedo } = versions
+  if (!draft) return null
+  const isPublished = published?.id === draft.id
+  return (
+    <div className="header-actions" role="group" aria-label={t('versions.actions.label')}>
+      <Button variant="quiet" size="sm" onClick={() => void versions.undo()} disabled={!canUndo || running} title={`${t('versions.undo')} (${mod}Z)`}>
+        <span aria-hidden="true">↶</span> {t('versions.undo')}
+      </Button>
+      <Button variant="quiet" size="sm" onClick={() => void versions.redo()} disabled={!canRedo || running} title={`${t('versions.redo')} (${isMac ? '⇧⌘Z' : 'Shift+Ctrl+Z'})`}>
+        {t('versions.redo')} <span aria-hidden="true">↷</span>
+      </Button>
+      {treeHref ? (
+        <a className="header-draft" href={treeHref} onClick={onOpenTree} aria-label={t('versions.openTree', { id: shortId(draft.id) })}>
+          <span className="header-draft-id">{shortId(draft.id)}</span>
+          <span aria-hidden="true">{t('versions.tree')} →</span>
+        </a>
+      ) : null}
+      <Button variant="secondary" size="sm" onClick={onPublish} disabled={running || draft.hasErrors || isPublished} title={isPublished ? t('versions.publish.already') : draft.hasErrors ? t('versions.publish.errors') : undefined}>
+        {t('versions.publish')}
+      </Button>
+    </div>
+  )
 }

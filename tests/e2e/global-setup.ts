@@ -7,6 +7,8 @@ import { join } from 'node:path'
 export const E2E_PORT = 3100
 /** Servidor propio del chat (`chat.spec.ts`): arranca sin mensajes, así "habla primero" no depende del orden. */
 export const E2E_CHAT_PORT = 3101
+/** Servidor propio del árbol de versiones (`versions.spec.ts`): su sitio público se mira en `http://localhost:3102/`. */
+export const E2E_VERSIONS_PORT = 3102
 
 interface Server {
   token: string
@@ -64,12 +66,14 @@ async function startServer(port: number): Promise<Server> {
 /** Compila la consola, arranca los servidores y deja sus claves de instalación en el entorno. */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   execFileSync('npx', ['vite', 'build', '--logLevel', 'warn'], { stdio: 'inherit' })
-  const [install, chat] = await Promise.all([startServer(E2E_PORT), startServer(E2E_CHAT_PORT)])
+  const [install, chat, versions] = await Promise.all([startServer(E2E_PORT), startServer(E2E_CHAT_PORT), startServer(E2E_VERSIONS_PORT)])
   process.env.TEST_INSTALL_TOKEN = install.token
   process.env.TEST_BASE_PORT = String(E2E_PORT)
   process.env.TEST_CHAT_INSTALL_TOKEN = chat.token
   process.env.TEST_CHAT_PORT = String(E2E_CHAT_PORT)
+  process.env.TEST_VERSIONS_INSTALL_TOKEN = versions.token
+  process.env.TEST_VERSIONS_PORT = String(E2E_VERSIONS_PORT)
   return async () => {
-    await Promise.all([install.stop(), chat.stop()])
+    await Promise.all([install.stop(), chat.stop(), versions.stop()])
   }
 }

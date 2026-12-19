@@ -3,7 +3,8 @@ import { FORM_NAME, FORMS_DIR, parseFormDef } from './formDef.js'
 import { compileTailwind } from './tailwind.js'
 import { isPage, pageUrl, renderContext, renderTemplate, SITE_CSS, type SiteInfo } from './render.js'
 
-const isDerived = (p: string) => p === '_derived' || p.startsWith('_derived/')
+/** Archivos que genera selfui (`_derived/…`), no la persona ni el modelo. */
+export const isDerived = (p: string) => p === '_derived' || p.startsWith('_derived/')
 
 /**
  * Prepara un manifiesto para `store.commit`: regenera `_derived/site.css` y renderiza

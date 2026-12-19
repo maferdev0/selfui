@@ -1,17 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
-import { api, type SettingsView } from '../api'
 import { useT } from '../i18n'
 import { Button } from '../ui/Button'
-import { RegMark } from '../ui/icons'
-import { Slug } from '../ui/Sheet'
 import { BriefCard, BriefSheet, StageIndex } from '../chat/BriefCard'
 import { Composer, useUploads, type ComposerHandle } from '../chat/Composer'
-import { HeaderActions } from '../chat/HeaderActions'
 import { MessageList } from '../chat/MessageList'
 import { ModelPicker, useModels, type Models } from '../chat/ModelPicker'
 import { PreviewPane } from '../chat/PreviewPane'
 import { ProposalGallery } from '../chat/ProposalGallery'
-import { pendingBrief, stageOf, useChat, type ChatProblem, type UseChat } from '../chat/useChat'
+import { pendingBrief, stageOf, type ChatProblem, type UseChat } from '../chat/useChat'
 
 const WIDTH_KEY = 'selfui.chatWidth'
 const WIDTH_MIN = 28
@@ -39,11 +35,11 @@ function usePaneWidth(): [number, (w: number) => void] {
 /**
  * La pantalla de todos los días: la conversación a la izquierda (transcripción y compositor) y,
  * a la derecha, lo que corresponde a la etapa: la ficha del brief, la galería de propuestas o la
- * vista previa del borrador.
+ * vista previa del borrador. La conversación (`chat`) vive en la consola, así sigue al cambiar de
+ * pantalla.
  */
-export function Chat({ settings, onLogout }: { settings: SettingsView; onLogout: () => void }) {
+export function Chat({ chat, onChooseBranch }: { chat: UseChat; onChooseBranch: () => void }) {
   const t = useT()
-  const chat = useChat()
   const models = useModels()
   const uploads = useUploads(t('composer.untitled'))
   const composer = useRef<ComposerHandle>(null)
@@ -56,11 +52,6 @@ export function Chat({ settings, onLogout }: { settings: SettingsView; onLogout:
   const [width, setWidth] = usePaneWidth()
   const stage = stageOf(chat.state)
   const brief = pendingBrief(chat.state)
-
-  const logout = async () => {
-    await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
-    onLogout()
-  }
 
   const send = useCallback(async (text: string, ids: string[]) => {
     const ok = await chat.send(text, ids)
@@ -121,22 +112,7 @@ export function Chat({ settings, onLogout }: { settings: SettingsView; onLogout:
   }
 
   return (
-    <div className="chat-shell">
-      <header className="masthead">
-        <span className="wordmark">
-          <RegMark />
-          {t('app.name')}
-        </span>
-        <span className="masthead-meta">
-          {t('app.console')} · {location.host}
-        </span>
-        <h1 className="chat-site">{settings.siteName || t('chat.title')}</h1>
-        <span className="slug-spacer" />
-        <HeaderActions state={chat.state} running={chat.running} />
-        <Button variant="quiet" onClick={() => void logout()}>
-          {t('chat.logout')}
-        </Button>
-      </header>
+    <div className="chat-screen">
       <div className="ticket">
         <StageIndex stage={stage} compact />
         <span className="slug-spacer" />
@@ -207,7 +183,7 @@ export function Chat({ settings, onLogout }: { settings: SettingsView; onLogout:
               {t('chat.reconnecting')}
             </p>
           ) : null}
-          {chat.problem ? <ProblemNotice problem={chat.problem} chat={chat} models={models} onPickModel={() => modelSelect.current?.focus()} /> : null}
+          {chat.problem ? <ProblemNotice problem={chat.problem} chat={chat} models={models} onPickModel={() => modelSelect.current?.focus()} onChooseBranch={onChooseBranch} /> : null}
           <Composer
             ref={composer}
             running={chat.running}
@@ -255,16 +231,20 @@ export function Chat({ settings, onLogout }: { settings: SettingsView; onLogout:
           {stage === 'build' ? <PreviewPane draft={chat.state?.draft ?? null} reloadKey={chat.nodeTick} /> : null}
         </div>
       </div>
-      <Slug />
     </div>
   )
 }
 
 /** Avisos del chat con lo que se puede hacer en cada caso. */
-function ProblemNotice({ problem, chat, models, onPickModel }: { problem: ChatProblem; chat: UseChat; models: Models; onPickModel: () => void }) {
+function ProblemNotice({ problem, chat, models, onPickModel, onChooseBranch }: { problem: ChatProblem; chat: UseChat; models: Models; onPickModel: () => void; onChooseBranch: () => void }) {
   const t = useT()
   const known = ['image', 'pdf', 'audio', 'video', 'text', 'other'] as const
   const kinds = (list: string[]) => list.map((k) => ((known as readonly string[]).includes(k) ? t(`kind.${k as (typeof known)[number]}`) : k)).join(', ')
+  const chooseBranch = (
+    <Button size="sm" variant="secondary" onClick={onChooseBranch}>
+      {t('problem.branchLimit.choose')}
+    </Button>
+  )
   let body: ReactNode
   switch (problem.kind) {
     case 'busy':
@@ -318,6 +298,7 @@ function ProblemNotice({ problem, chat, models, onPickModel }: { problem: ChatPr
             {problem.code === 'branch_limit' ? t('problem.branchLimit') : problem.code === 'fork_depth' ? t('problem.forkDepth') : t('problem.turn')}
           </p>
           <p className="problem-verbatim">{problem.message}</p>
+          {problem.code === 'branch_limit' ? chooseBranch : null}
           {problem.messageId && problem.code !== 'branch_limit' && problem.code !== 'fork_depth' ? (
             <Button size="sm" variant="secondary" onClick={() => void chat.regenerate(problem.messageId!)}>
               {t('problem.retry')}
@@ -327,7 +308,12 @@ function ProblemNotice({ problem, chat, models, onPickModel }: { problem: ChatPr
       )
       break
     case 'conflict':
-      body = <p>{problem.code === 'branch_limit' ? t('problem.branchLimit') : problem.code === 'fork_depth' ? t('problem.forkDepth') : t('problem.conflict', { code: problem.code })}</p>
+      body = (
+        <>
+          <p>{problem.code === 'branch_limit' ? t('problem.branchLimit') : problem.code === 'fork_depth' ? t('problem.forkDepth') : t('problem.conflict', { code: problem.code })}</p>
+          {problem.code === 'branch_limit' ? chooseBranch : null}
+        </>
+      )
       break
     case 'compaction_failed':
       body = <p>{t('problem.compactionFailed')}</p>

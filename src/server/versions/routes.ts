@@ -1,0 +1,183 @@
+import { Hono, type Context } from 'hono'
+import { z } from 'zod'
+import type { Deps } from '../app.js'
+import { requireSession, type AuthEnv } from '../auth/routes.js'
+import { draftView } from '../chat/routes.js'
+import { isPage, pageUrl } from '../site/render.js'
+import { isDerived } from '../site/validate.js'
+import { liveExtraManifests, prune, prunePreview } from './prune.js'
+import type { VNode } from './store.js'
+
+const pinBody = z.object({ on: z.boolean() })
+/** Profundidad pedida para la vista previa de la poda: entera, 1–100. */
+const depthParam = z
+  .string()
+  .regex(/^\d+$/)
+  .transform(Number)
+  .pipe(z.number().int().min(1).max(100))
+
+/** Archivos propios del sitio (sin los que genera selfui), ordenados. */
+const siteFiles = (node: VNode) => Object.keys(node.manifest).filter((p) => !isDerived(p)).sort()
+
+/** Un nodo tal como lo ve la lista del árbol: sin manifiesto, con conteos. */
+function listView(node: VNode, extra: { forkDepth: number; childCount: number }) {
+  return {
+    id: node.id,
+    parentId: node.parentId,
+    summary: node.summary,
+    messageId: node.messageId,
+    createdAt: node.createdAt,
+    pinned: node.pinned,
+    archived: node.archived,
+    hasErrors: node.hasErrors,
+    parentPruned: node.parentPruned,
+    fileCount: siteFiles(node).length,
+    ...extra,
+  }
+}
+
+/**
+ * Árbol de versiones para la consola. Todo con sesión. Lo que mueve el borrador, publica, archiva
+ * o poda responde 409 `busy` mientras corre un turno (el turno confirma su nodo sobre el borrador
+ * con el que empezó); leer, fijar y comparar no tocan nada que el turno use.
+ */
+export function createVersionRoutes(deps: Pick<Deps, 'db' | 'engine' | 'store' | 'settings'>): Hono<AuthEnv> {
+  const { store, engine, settings } = deps
+  const routes = new Hono<AuthEnv>()
+  routes.use('/api/versions', requireSession(deps))
+  routes.use('/api/versions/*', requireSession(deps))
+
+  const busy = (c: Context) => (engine.isRunning() ? c.json({ error: 'busy' }, 409) : null)
+  const notFound = (c: Context) => c.json({ error: 'not_found' }, 404)
+
+  routes.get('/api/versions', (c) => {
+    const { nodes, draftId, publishedId } = store.tree()
+    const children = new Map<string, number>()
+    for (const n of nodes) if (n.parentId) children.set(n.parentId, (children.get(n.parentId) ?? 0) + 1)
+    return c.json({
+      nodes: nodes.map((n) => listView(n, { forkDepth: store.forkDepth(n.id), childCount: children.get(n.id) ?? 0 })),
+      draftId,
+      publishedId,
+      mainLine: store.mainLine(),
+      redoPath: store.redoPath(),
+      limits: { historyDepth: settings.get('historyDepth'), maxForkDepth: settings.get('maxForkDepth'), maxBranches: settings.get('maxBranches') },
+    })
+  })
+
+  routes.post('/api/versions/undo', (c) => {
+    const refused = busy(c)
+    if (refused) return refused
+    const node = store.undo()
+    return node ? c.json({ draft: draftView(node) }) : c.json({ error: 'nothing_to_undo' }, 409)
+  })
+
+  routes.post('/api/versions/redo', (c) => {
+    const refused = busy(c)
+    if (refused) return refused
+    const node = store.redo()
+    return node ? c.json({ draft: draftView(node) }) : c.json({ error: 'nothing_to_redo' }, 409)
+  })
+
+  routes.get('/api/versions/diff', (c) => {
+    const a = c.req.query('a')
+    const b = c.req.query('b')
+    if (!a || !b) return c.json({ error: 'hacen falta a y b' }, 400)
+    if (!store.get(a) || !store.get(b)) return notFound(c)
+    const d = store.diff(a, b)
+    const own = (list: string[]) => list.filter((p) => !isDerived(p))
+    return c.json({ added: own(d.added), removed: own(d.removed), changed: own(d.changed) })
+  })
+
+  /** Profundidad de la query (`?depth=`) o la de los ajustes; null si la pedida es inválida. */
+  const depthOf = (c: Context): number | null => {
+    const raw = c.req.query('depth')
+    if (raw === undefined) return settings.get('historyDepth')
+    const parsed = depthParam.safeParse(raw)
+    return parsed.success ? parsed.data : null
+  }
+
+  routes.get('/api/versions/prune-preview', (c) => {
+    const depth = depthOf(c)
+    if (depth === null) return c.json({ error: 'depth: entero de 1 a 100' }, 400)
+    const ids = prunePreview(store, depth, liveExtraManifests(deps))
+    return c.json({ depth, count: ids.length, ids })
+  })
+
+  routes.post('/api/versions/prune', (c) => {
+    const refused = busy(c)
+    if (refused) return refused
+    const depth = settings.get('historyDepth')
+    return c.json({ depth, ...prune(store, depth, liveExtraManifests(deps)) })
+  })
+
+  routes.get('/api/versions/:id', (c) => {
+    const node = store.get(c.req.param('id'))
+    if (!node) return notFound(c)
+    const files = siteFiles(node)
+    const pages = [...new Set(files.filter(isPage).map(pageUrl))].sort()
+    const childCount = store.tree().nodes.filter((n) => n.parentId === node.id).length
+    return c.json({ ...listView(node, { forkDepth: store.forkDepth(node.id), childCount }), files, pages, errors: node.errors })
+  })
+
+  routes.post('/api/versions/:id/goto', (c) => {
+    const refused = busy(c)
+    if (refused) return refused
+    const id = c.req.param('id')
+    if (!store.get(id)) return notFound(c)
+    return c.json({ draft: draftView(store.goto(id)) })
+  })
+
+  routes.post('/api/versions/:id/publish', (c) => {
+    const refused = busy(c)
+    if (refused) return refused
+    const node = store.get(c.req.param('id'))
+    if (!node) return notFound(c)
+    if (node.hasErrors) return c.json({ error: 'has_errors' }, 409)
+    store.publish(node.id)
+    return c.json({ publishedId: node.id })
+  })
+
+  routes.post('/api/versions/:id/pin', async (c) => {
+    const body = pinBody.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'invalid input' }, 400)
+    const id = c.req.param('id')
+    if (!store.get(id)) return notFound(c)
+    store.pin(id, body.data.on)
+    return c.json({ id, pinned: body.data.on })
+  })
+
+  /**
+   * Archiva la rama de `:id`: cada punta viva de su subárbol, subiendo hasta el primer ancestro con
+   * otros hijos vivos (el origen de la rama). La rama que lleva al borrador no se archiva.
+   */
+  routes.post('/api/versions/:id/archive', (c) => {
+    const refused = busy(c)
+    if (refused) return refused
+    const id = c.req.param('id')
+    if (!store.get(id)) return notFound(c)
+    const { nodes, draftId } = store.tree()
+    const kids = new Map<string, string[]>()
+    for (const n of nodes) if (n.parentId) kids.set(n.parentId, [...(kids.get(n.parentId) ?? []), n.id])
+    const subtree: string[] = []
+    for (const stack = [id]; stack.length > 0; ) {
+      const cur = stack.pop()!
+      subtree.push(cur)
+      stack.push(...(kids.get(cur) ?? []))
+    }
+    if (draftId && subtree.includes(draftId)) return c.json({ error: 'draft_branch' }, 409)
+    const before = new Set(nodes.filter((n) => n.archived).map((n) => n.id))
+    const liveTips = new Set(store.tips().map((t) => t.id))
+    deps.db.transaction(() => {
+      for (const tip of subtree.filter((n) => liveTips.has(n))) store.archiveBranch(tip)
+    })()
+    // Lo recién archivado, del más nuevo al más viejo (el árbol viene en orden de creación).
+    const archived = store
+      .tree()
+      .nodes.filter((n) => n.archived && !before.has(n.id))
+      .map((n) => n.id)
+      .reverse()
+    return c.json({ archived })
+  })
+
+  return routes
+}
