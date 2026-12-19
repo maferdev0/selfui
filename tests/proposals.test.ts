@@ -180,7 +180,8 @@ describe('API de propuestas', () => {
       [1, ['A', 'B']],
       [2, ['C']],
     ])
-    expect(body.rounds[0]!.proposals[0]).toEqual({
+    // Las dos herramientas corren a la vez: el orden dentro de la ronda no está garantizado.
+    expect(body.rounds[0]!.proposals.find((p) => p.title === 'A')).toEqual({
       id: expect.any(String),
       round: 1,
       title: 'A',
