@@ -3,7 +3,7 @@ import { useT } from '../i18n'
 import { Button } from '../ui/Button'
 import { Compare } from '../versions/Compare'
 import { PruneDialog } from '../versions/dialogs'
-import { layoutTree, liveBranches } from '../versions/layout'
+import { layoutTree } from '../versions/layout'
 import { NodePanel } from '../versions/Panel'
 import { Tree } from '../versions/Tree'
 import { shortId, type UseVersions } from '../versions/useVersions'
@@ -112,7 +112,8 @@ export function Versions({ versions, running, onPublish }: { versions: UseVersio
       </p>
     )
   }
-  const live = liveBranches(tree.nodes, tree.draftId).length + (tree.draftId ? 1 : 0)
+  // Ramas vivas = puntas no archivadas, como las cuenta el servidor para el máximo.
+  const live = tree.nodes.filter((n) => !n.archived && !tree.nodes.some((c) => c.parentId === n.id && !c.archived)).length
   const archivedCount = tree.nodes.filter((n) => n.archived).length
 
   return (

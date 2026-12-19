@@ -4,7 +4,19 @@ import { Button } from '../ui/Button'
 import { Dialog } from '../ui/Dialog'
 import { Stamp } from '../ui/Stamp'
 import { liveBranches } from './layout'
-import { ago, shortId, type UseVersions, type VersionNode } from './useVersions'
+import { ago, errorKey, shortId, type UseVersions, type VersionNode } from './useVersions'
+
+/** El rechazo del servidor, dentro del diálogo (detrás quedaría tapado). */
+function DialogError({ error }: { error: string | null }) {
+  const t = useT()
+  if (!error) return null
+  return (
+    <div className="notice" data-tone="error" role="alert">
+      <span className="notice-mark">{t('problem.mark')}</span>
+      <p>{t(`versions.error.${errorKey(error)}`, { code: error })}</p>
+    </div>
+  )
+}
 
 /** Una versión en una línea de diálogo: id, resumen y cuándo. */
 function VersionLine({ node }: { node: VersionNode }) {
@@ -19,7 +31,7 @@ function VersionLine({ node }: { node: VersionNode }) {
 }
 
 /** Confirmación antes de publicar: dice qué queda en línea y qué reemplaza. */
-export function PublishDialog({ node, published, onClose, onConfirm }: { node: VersionNode | null; published: VersionNode | null; onClose: () => void; onConfirm: () => Promise<void> }) {
+export function PublishDialog({ node, published, error, onClose, onConfirm }: { node: VersionNode | null; published: VersionNode | null; error: string | null; onClose: () => void; onConfirm: () => Promise<void> }) {
   const t = useT()
   const [busy, setBusy] = useState(false)
   return (
@@ -61,6 +73,7 @@ export function PublishDialog({ node, published, onClose, onConfirm }: { node: V
           ) : !published ? (
             <p className="meta">{t('versions.publish.first')}</p>
           ) : null}
+          <DialogError error={error} />
         </div>
       ) : null}
     </Dialog>
@@ -79,7 +92,7 @@ export function BranchLimitDialog({ open, versions, onClose, onRetry }: { open: 
   const [busy, setBusy] = useState(false)
   const [archived, setArchived] = useState(false)
   const { tree, byId } = versions
-  const branches = tree ? liveBranches(tree.nodes, tree.draftId) : []
+  const branches = tree ? liveBranches(tree.nodes, tree.draftId, tree.redoPath) : []
   useEffect(() => {
     if (!open) return
     setArchived(false)
@@ -181,6 +194,68 @@ export function PruneDialog({ preview, onClose, onConfirm }: { preview: { depth:
         <div className="grid gap-3">
           <p>{preview.count === 0 ? t('versions.prune.none', { depth: preview.depth }) : t(preview.count === 1 ? 'versions.prune.lead.one' : 'versions.prune.lead.other', { n: preview.count, depth: preview.depth })}</p>
           <p className="meta">{t('versions.prune.keeps')}</p>
+        </div>
+      ) : null}
+    </Dialog>
+  )
+}
+
+/**
+ * Confirmación antes de archivar una rama: cuántas versiones y ramas se van (calculado con
+ * `archivePlan`) y que no hay vuelta atrás: no se desarchiva y compactar después las borra.
+ */
+export function ArchiveDialog({
+  plan,
+  summary,
+  error,
+  onClose,
+  onConfirm,
+}: {
+  plan: { id: string; ids: string[]; branches: number } | null
+  summary: string
+  error: string | null
+  onClose: () => void
+  onConfirm: () => Promise<void>
+}) {
+  const t = useT()
+  const [busy, setBusy] = useState(false)
+  const n = plan?.ids.length ?? 0
+  const b = plan?.branches ?? 0
+  return (
+    <Dialog
+      open={plan !== null}
+      title={t('versions.archive.title')}
+      onClose={onClose}
+      closeLabel={t('versions.close')}
+      actions={
+        <>
+          <Button variant="quiet" onClick={onClose}>
+            {t('versions.cancel')}
+          </Button>
+          <Button
+            busy={busy}
+            onClick={async () => {
+              setBusy(true)
+              await onConfirm()
+              setBusy(false)
+            }}
+          >
+            {t(n === 1 ? 'versions.archive.confirm.one' : 'versions.archive.confirm.other', { n })}
+          </Button>
+        </>
+      }
+    >
+      {plan ? (
+        <div className="grid gap-3">
+          <p>
+            {t('versions.archive.lead', {
+              versions: t(n === 1 ? 'versions.count.one' : 'versions.count.other', { n }),
+              branches: t(b === 1 ? 'versions.archive.branches.one' : 'versions.archive.branches.other', { n: b }),
+              summary,
+            })}
+          </p>
+          <p className="meta">{t('versions.archive.warning')}</p>
+          <DialogError error={error} />
         </div>
       ) : null}
     </Dialog>

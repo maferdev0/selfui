@@ -36,9 +36,11 @@ function usePaneWidth(): [number, (w: number) => void] {
  * La pantalla de todos los días: la conversación a la izquierda (transcripción y compositor) y,
  * a la derecha, lo que corresponde a la etapa: la ficha del brief, la galería de propuestas o la
  * vista previa del borrador. La conversación (`chat`) vive en la consola, así sigue al cambiar de
- * pantalla.
+ * pantalla. Con `hidden` (en otra pantalla) queda montada, así no se pierde lo que se estaba
+ * escribiendo ni los adjuntos, pero fuera de la vista y del teclado (`inert`) y sin los iframes
+ * del panel.
  */
-export function Chat({ chat, onChooseBranch }: { chat: UseChat; onChooseBranch: () => void }) {
+export function Chat({ chat, onChooseBranch, hidden = false }: { chat: UseChat; onChooseBranch: () => void; hidden?: boolean }) {
   const t = useT()
   const models = useModels()
   const uploads = useUploads(t('composer.untitled'))
@@ -112,7 +114,7 @@ export function Chat({ chat, onChooseBranch }: { chat: UseChat; onChooseBranch: 
   }
 
   return (
-    <div className="chat-screen">
+    <div className="chat-screen" hidden={hidden} inert={hidden}>
       <div className="ticket">
         <StageIndex stage={stage} compact />
         <span className="slug-spacer" />
@@ -218,17 +220,21 @@ export function Chat({ chat, onChooseBranch }: { chat: UseChat; onChooseBranch: 
           onKeyDown={onSeparatorKey}
         />
         <div className="chat-pane">
-          {stage === 'brief' ? <BriefSheet brief={chat.state?.brief ?? null} confirmed={chat.state?.briefConfirmed ?? false} stage={stage} /> : null}
-          {stage === 'proposals' ? (
-            <ProposalGallery
-              rounds={chat.rounds}
-              running={chat.running}
-              onUse={(id) => void chat.useProposal(id)}
-              onMore={chat.moreProposals}
-              onDiscard={(id) => void chat.discardProposal(id)}
-            />
-          ) : null}
-          {stage === 'build' ? <PreviewPane draft={chat.state?.draft ?? null} reloadKey={chat.nodeTick} /> : null}
+          {hidden ? null : (
+            <>
+              {stage === 'brief' ? <BriefSheet brief={chat.state?.brief ?? null} confirmed={chat.state?.briefConfirmed ?? false} stage={stage} /> : null}
+              {stage === 'proposals' ? (
+                <ProposalGallery
+                  rounds={chat.rounds}
+                  running={chat.running}
+                  onUse={(id) => void chat.useProposal(id)}
+                  onMore={chat.moreProposals}
+                  onDiscard={(id) => void chat.discardProposal(id)}
+                />
+              ) : null}
+              {stage === 'build' ? <PreviewPane draft={chat.state?.draft ?? null} reloadKey={chat.nodeTick} /> : null}
+            </>
+          )}
         </div>
       </div>
     </div>

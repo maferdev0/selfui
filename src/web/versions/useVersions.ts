@@ -164,3 +164,9 @@ export function ago(ts: number, locale: string, now = Date.now()): string {
 }
 
 export const shortId = (id: string) => id.slice(0, 7)
+
+const KNOWN_ERRORS = ['busy', 'has_errors', 'draft_branch', 'redo_path', 'nothing_to_undo', 'nothing_to_redo', 'not_found', 'offline'] as const
+/** Clave de texto (`versions.error.<clave>`) para un código de error de las rutas de versiones. */
+export const errorKey = (code: string): (typeof KNOWN_ERRORS)[number] | 'other' =>
+  (KNOWN_ERRORS as readonly string[]).includes(code) ? (code as (typeof KNOWN_ERRORS)[number]) : 'other'
+

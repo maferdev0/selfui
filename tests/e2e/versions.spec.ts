@@ -172,3 +172,23 @@ test('antes de compactar el historial avisa cuántas versiones se borran', async
   await dialog.getByRole('button', { name: 'Cancelar' }).click()
   await expect(dialog).toBeHidden()
 })
+
+test('ir a Versiones y volver no pierde el mensaje a medio escribir ni los adjuntos', async () => {
+  const nav = page.getByRole('navigation', { name: 'Secciones' })
+  await nav.getByRole('link', { name: 'Chat' }).click()
+  await composer().fill('Esto lo sigo después')
+  await page.getByLabel('Adjuntar archivos').setInputFiles({ name: 'notas.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notas') })
+  const chip = page.getByRole('list', { name: 'Adjuntos' }).getByRole('listitem').filter({ hasText: 'notas.md' })
+  await expect(chip).toContainText(/listo/i)
+
+  await nav.getByRole('link', { name: 'Versiones' }).click()
+  await expect(tree()).toBeVisible()
+  // La conversación queda montada pero fuera de la vista y del teclado.
+  await expect(composer()).toBeHidden()
+  await expect(page.locator('.chat-screen')).toHaveAttribute('inert', '')
+  await expect(page.locator('.chat-screen iframe')).toHaveCount(0)
+
+  await nav.getByRole('link', { name: 'Chat' }).click()
+  await expect(composer()).toHaveValue('Esto lo sigo después')
+  await expect(chip).toContainText(/listo/i)
+})

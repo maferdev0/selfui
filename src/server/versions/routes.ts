@@ -148,7 +148,9 @@ export function createVersionRoutes(deps: Pick<Deps, 'db' | 'engine' | 'store' |
 
   /**
    * Archiva la rama de `:id`: cada punta viva de su subárbol, subiendo hasta el primer ancestro con
-   * otros hijos vivos (el origen de la rama). La rama que lleva al borrador no se archiva.
+   * otros hijos vivos (el origen de la rama). No se archiva la rama que lleva al borrador
+   * (`draft_branch`) ni nada del camino de rehacer (`redo_path`): rehacer llevaría el borrador a una
+   * versión archivada.
    */
   routes.post('/api/versions/:id/archive', (c) => {
     const refused = busy(c)
@@ -156,8 +158,14 @@ export function createVersionRoutes(deps: Pick<Deps, 'db' | 'engine' | 'store' |
     const id = c.req.param('id')
     if (!store.get(id)) return notFound(c)
     const { nodes, draftId } = store.tree()
+    const byId = new Map(nodes.map((n) => [n.id, n]))
     const kids = new Map<string, string[]>()
-    for (const n of nodes) if (n.parentId) kids.set(n.parentId, [...(kids.get(n.parentId) ?? []), n.id])
+    const live = new Map<string, number>()
+    for (const n of nodes) {
+      if (!n.parentId) continue
+      kids.set(n.parentId, [...(kids.get(n.parentId) ?? []), n.id])
+      if (!n.archived) live.set(n.parentId, (live.get(n.parentId) ?? 0) + 1)
+    }
     const subtree: string[] = []
     for (const stack = [id]; stack.length > 0; ) {
       const cur = stack.pop()!
@@ -165,10 +173,19 @@ export function createVersionRoutes(deps: Pick<Deps, 'db' | 'engine' | 'store' |
       stack.push(...(kids.get(cur) ?? []))
     }
     if (draftId && subtree.includes(draftId)) return c.json({ error: 'draft_branch' }, 409)
+    // Lo que archivaría `archiveBranch` con cada punta, antes de tocar nada.
+    const tips = subtree.filter((n) => !byId.get(n)!.archived && (live.get(n) ?? 0) === 0)
+    const gone = new Set<string>()
+    for (const tip of tips) {
+      for (let cur = byId.get(tip); cur && cur.id !== draftId && (live.get(cur.id) ?? 0) === 0 && !gone.has(cur.id); cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
+        gone.add(cur.id)
+        if (cur.parentId && !cur.archived) live.set(cur.parentId, (live.get(cur.parentId) ?? 0) - 1)
+      }
+    }
+    if (store.redoPath().some((r) => gone.has(r))) return c.json({ error: 'redo_path' }, 409)
     const before = new Set(nodes.filter((n) => n.archived).map((n) => n.id))
-    const liveTips = new Set(store.tips().map((t) => t.id))
     deps.db.transaction(() => {
-      for (const tip of subtree.filter((n) => liveTips.has(n))) store.archiveBranch(tip)
+      for (const tip of tips) store.archiveBranch(tip)
     })()
     // Lo recién archivado, del más nuevo al más viejo (el árbol viene en orden de creación).
     const archived = store

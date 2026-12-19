@@ -2,6 +2,8 @@ import { useEffect, useId, useState } from 'react'
 import { api } from '../api'
 import { useLocale, useT } from '../i18n'
 import { Button } from '../ui/Button'
+import { ArchiveDialog } from './dialogs'
+import { archivePlan } from './layout'
 import { NodeStamps, ScaledFrame } from './NodeCard'
 import { ago, shortId, type UseVersions, type VersionDetail } from './useVersions'
 
@@ -65,13 +67,14 @@ export function NodePanel({
   const node = versions.byId.get(id) ?? null
   const detail = useVersionDetail(id, node)
   const [page, setPage] = useState('/')
-  const [archiving, setArchiving] = useState(false)
+  const [confirmArchive, setConfirmArchive] = useState(false)
   if (!node || !tree) return null
   const pages = detail?.pages ?? []
   const current = pages.includes(page) ? page : (pages[0] ?? '/')
   const isDraft = id === tree.draftId
   const isPublished = id === tree.publishedId
-  const onMainLine = tree.mainLine.includes(id)
+  // Lo que archivaría «Archivar rama»; null en el tronco, en lo deshecho (rehacer) o si ya está archivada.
+  const plan = node.archived ? null : archivePlan(tree.nodes, id, tree.draftId, tree.redoPath)
 
   return (
     <section className="vpanel" aria-labelledby={titleId}>
@@ -107,16 +110,14 @@ export function NodePanel({
         <Button size="sm" variant="secondary" onClick={() => onCompare(id)}>
           {t('versions.compare')}
         </Button>
-        {!onMainLine && !node.archived ? (
+        {plan ? (
           <Button
             size="sm"
             variant="quiet"
-            busy={archiving}
             disabled={running}
-            onClick={async () => {
-              setArchiving(true)
-              await versions.archive(id)
-              setArchiving(false)
+            onClick={() => {
+              versions.dismissError()
+              setConfirmArchive(true)
             }}
           >
             {t('versions.archive')}
@@ -153,6 +154,18 @@ export function NodePanel({
           </ul>
         </details>
       ) : null}
+      <ArchiveDialog
+        plan={confirmArchive && plan ? { id, ...plan } : null}
+        summary={node.summary}
+        error={confirmArchive ? versions.error : null}
+        onClose={() => {
+          setConfirmArchive(false)
+          versions.dismissError()
+        }}
+        onConfirm={async () => {
+          if (await versions.archive(id)) setConfirmArchive(false)
+        }}
+      />
     </section>
   )
 }

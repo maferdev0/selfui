@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { layoutTree, liveBranches, type LayoutNode } from '../../src/web/versions/layout'
+import { archivePlan, layoutTree, liveBranches, type LayoutNode } from '../../src/web/versions/layout'
 
 /** Nodos en orden de creación: `[id, padre]`; opciones por id. */
 function tree(spec: [string, string | null][], extra: Record<string, Partial<LayoutNode>> = {}): LayoutNode[] {
@@ -198,5 +198,41 @@ describe('liveBranches', () => {
       { tipId: 'z', size: 1 },
       { tipId: 'y', size: 2 },
     ])
+  })
+})
+
+describe('archivePlan', () => {
+  // a → b → c (borrador); desde a: x → y y x → z (dos puntas); desde b: w.
+  const nodes = tree([
+    ['a', null],
+    ['b', 'a'],
+    ['x', 'a'],
+    ['y', 'x'],
+    ['z', 'x'],
+    ['w', 'b'],
+    ['c', 'b'],
+  ])
+  it('desde el origen de una rama: todas sus versiones y cuántas puntas (ramas) se van', () => {
+    expect(archivePlan(nodes, 'x', 'c', [])).toEqual({ ids: ['x', 'y', 'z'], branches: 2 })
+  })
+  it('desde una punta con hermanos vivos: solo esa punta', () => {
+    expect(archivePlan(nodes, 'y', 'c', [])).toEqual({ ids: ['y'], branches: 1 })
+  })
+  it('null si la rama lleva al borrador o toca el camino de rehacer', () => {
+    expect(archivePlan(nodes, 'b', 'c', [])).toBeNull()
+    // Con el borrador en b, c queda en el camino de rehacer.
+    expect(archivePlan(nodes, 'c', 'b', ['c'])).toBeNull()
+    expect(archivePlan(nodes, 'w', 'b', ['c'])).toEqual({ ids: ['w'], branches: 1 })
+  })
+})
+
+describe('liveBranches con camino de rehacer', () => {
+  it('no ofrece archivar lo deshecho', () => {
+    const nodes = tree([
+      ['a', null],
+      ['b', 'a'],
+      ['x', 'a'],
+    ])
+    expect(liveBranches(nodes, 'a', ['b'])).toEqual([{ tipId: 'x', size: 1 }])
   })
 })

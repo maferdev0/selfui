@@ -218,6 +218,26 @@ describe('archivar rama', () => {
       expect(await res.json()).toEqual({ error: 'draft_branch' })
     }
   })
+  it('lo deshecho (camino de rehacer) no se archiva: 409 redo_path y nada cambia', async () => {
+    const [a, b, c] = await linear()
+    deps.store.goto(a.id)
+    // Desde a: rehacer lleva a b → c. Ni c (punta) ni b se pueden archivar.
+    expect(deps.store.redoPath()).toEqual([b.id, c.id])
+    for (const id of [b.id, c.id]) {
+      const res = await call('POST', `/api/versions/${id}/archive`)
+      expect(res.status).toBe(409)
+      expect(await res.json()).toEqual({ error: 'redo_path' })
+    }
+    expect(deps.store.tree().nodes.some((n) => n.archived)).toBe(false)
+    // Una rama que sale de lo deshecho sin tocarlo sí.
+    const side = await commitSite(deps.store, site('lado'), b.id)
+    // Volver a c y deshacer dos veces deja otra vez rehacer = b → c.
+    deps.store.goto(c.id)
+    deps.store.undo()
+    deps.store.undo()
+    expect(deps.store.redoPath()).toEqual([b.id, c.id])
+    expect(await json(call('POST', `/api/versions/${side.id}/archive`))).toEqual({ archived: [side.id] })
+  })
   it('id desconocido → 404', async () => {
     expect((await call('POST', '/api/versions/nada/archive')).status).toBe(404)
   })

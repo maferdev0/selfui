@@ -207,20 +207,52 @@ export function layoutTree(nodes: LayoutNode[], mainLine: string[], expanded: Re
 const archivedFlag = (n: LayoutNode) => (n.archived ? { archived: true } : {})
 
 /**
- * Ramas vivas que se pueden archivar (para elegir una al llegar al máximo): cada punta viva que no
- * es el borrador y cuántas versiones archivaría (subiendo mientras el padre no tenga otros hijos
- * vivos, igual que el servidor). La más nueva primero.
+ * Qué archivaría «Archivar rama» sobre `id`, igual que el servidor: cada punta viva de su subárbol,
+ * subiendo mientras la versión no tenga otros hijos vivos y no sea el borrador. `ids` en orden de
+ * creación y `branches` = puntas. null si no se puede: el subárbol lleva al borrador o lo archivado
+ * tocaría el camino de rehacer.
  */
-export function liveBranches(nodes: LayoutNode[], draftId: string | null): { tipId: string; size: number }[] {
+export function archivePlan(nodes: LayoutNode[], id: string, draftId: string | null, redoPath: string[]): { ids: string[]; branches: number } | null {
   const byId = new Map(nodes.map((n) => [n.id, n]))
+  if (!byId.has(id)) return null
+  const kids = new Map<string, string[]>()
   const live = new Map<string, number>()
-  for (const n of nodes) if (!n.archived && n.parentId) live.set(n.parentId, (live.get(n.parentId) ?? 0) + 1)
+  for (const n of nodes) {
+    if (!n.parentId) continue
+    kids.set(n.parentId, [...(kids.get(n.parentId) ?? []), n.id])
+    if (!n.archived) live.set(n.parentId, (live.get(n.parentId) ?? 0) + 1)
+  }
+  const subtree: string[] = []
+  for (const stack = [id]; stack.length > 0; ) {
+    const cur = stack.pop()!
+    subtree.push(cur)
+    stack.push(...(kids.get(cur) ?? []))
+  }
+  if (draftId && subtree.includes(draftId)) return null
+  const tips = subtree.filter((n) => !byId.get(n)!.archived && (live.get(n) ?? 0) === 0)
+  const gone = new Set<string>()
+  for (const tip of tips) {
+    for (let cur = byId.get(tip); cur && cur.id !== draftId && (live.get(cur.id) ?? 0) === 0 && !gone.has(cur.id); cur = cur.parentId ? byId.get(cur.parentId) : undefined) {
+      gone.add(cur.id)
+      if (cur.parentId && !cur.archived) live.set(cur.parentId, (live.get(cur.parentId) ?? 0) - 1)
+    }
+  }
+  if (redoPath.some((r) => gone.has(r))) return null
+  return { ids: nodes.filter((n) => gone.has(n.id)).map((n) => n.id), branches: tips.length }
+}
+
+/**
+ * Ramas vivas que se pueden archivar (para elegir una al llegar al máximo): cada punta viva que no
+ * es el borrador ni lo deshecho, con cuántas versiones archivaría. La más nueva primero.
+ */
+export function liveBranches(nodes: LayoutNode[], draftId: string | null, redoPath: string[] = []): { tipId: string; size: number }[] {
+  const live = new Set<string>()
+  for (const n of nodes) if (!n.archived && n.parentId) live.add(n.parentId)
   const out: { tipId: string; size: number }[] = []
   for (const n of [...nodes].reverse()) {
-    if (n.archived || n.id === draftId || (live.get(n.id) ?? 0) > 0) continue
-    let size = 1
-    for (let p = n.parentId ? byId.get(n.parentId) : undefined; p && p.id !== draftId && live.get(p.id) === 1; p = p.parentId ? byId.get(p.parentId) : undefined) size++
-    out.push({ tipId: n.id, size })
+    if (n.archived || n.id === draftId || live.has(n.id)) continue
+    const plan = archivePlan(nodes, n.id, draftId, redoPath)
+    if (plan) out.push({ tipId: n.id, size: plan.ids.length })
   }
   return out
 }

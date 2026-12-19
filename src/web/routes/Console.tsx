@@ -7,7 +7,7 @@ import { Slug } from '../ui/Sheet'
 import { HeaderActions } from '../chat/HeaderActions'
 import { useChat } from '../chat/useChat'
 import { BranchLimitDialog, PublishDialog } from '../versions/dialogs'
-import { useVersions } from '../versions/useVersions'
+import { errorKey, useVersions } from '../versions/useVersions'
 import { Chat } from './Chat'
 
 /** La pantalla de versiones (SVG, miniaturas) se baja la primera vez que se abre. */
@@ -116,7 +116,11 @@ export function Console({ settings, onLogout }: { settings: SettingsView; onLogo
           <HeaderActions
             versions={versions}
             running={chat.running}
-            onPublish={() => versions.draft && setPublishId(versions.draft.id)}
+            onPublish={() => {
+              if (!versions.draft) return
+              versions.dismissError()
+              setPublishId(versions.draft.id)
+            }}
             treeHref={screen === 'chat' ? PATHS.versions : null}
             onOpenTree={link('versions')}
           />
@@ -124,19 +128,19 @@ export function Console({ settings, onLogout }: { settings: SettingsView; onLogo
             {t('chat.logout')}
           </Button>
         </header>
-        {versions.error ? (
+        {versions.error && !publishId ? (
           <div className="notice console-notice" data-tone="error" role="alert">
             <span className="notice-mark">{t('problem.mark')}</span>
-            <p>{t(`versions.error.${knownError(versions.error)}`, { code: versions.error })}</p>
+            <p>{t(`versions.error.${errorKey(versions.error)}`, { code: versions.error })}</p>
             <button type="button" className="chat-problem-close" aria-label={t('problem.dismiss')} onClick={versions.dismissError}>
               ×
             </button>
           </div>
         ) : null}
       </div>
-      {screen === 'chat' ? (
-        <Chat chat={chat} onChooseBranch={() => setBranchDialog(true)} />
-      ) : (
+      {/* El chat queda montado (oculto) en las otras pantallas: no se pierde lo que se estaba escribiendo. */}
+      <Chat chat={chat} onChooseBranch={() => setBranchDialog(true)} hidden={screen !== 'chat'} />
+      {screen === 'versions' ? (
         <Suspense
           fallback={
             <p className="meta p-6" role="status">
@@ -144,14 +148,25 @@ export function Console({ settings, onLogout }: { settings: SettingsView; onLogo
             </p>
           }
         >
-          <Versions versions={versions} running={chat.running} onPublish={setPublishId} />
+          <Versions
+            versions={versions}
+            running={chat.running}
+            onPublish={(id) => {
+              versions.dismissError()
+              setPublishId(id)
+            }}
+          />
         </Suspense>
-      )}
+      ) : null}
       <Slug />
       <PublishDialog
         node={publishNode}
         published={versions.published}
-        onClose={() => setPublishId(null)}
+        error={versions.error}
+        onClose={() => {
+          setPublishId(null)
+          versions.dismissError()
+        }}
         onConfirm={async () => {
           if (publishId && (await versions.publish(publishId))) setPublishId(null)
         }}
@@ -172,6 +187,3 @@ export function Console({ settings, onLogout }: { settings: SettingsView; onLogo
     </div>
   )
 }
-
-const KNOWN = ['busy', 'has_errors', 'draft_branch', 'nothing_to_undo', 'nothing_to_redo', 'not_found', 'offline'] as const
-const knownError = (code: string): (typeof KNOWN)[number] | 'other' => ((KNOWN as readonly string[]).includes(code) ? (code as (typeof KNOWN)[number]) : 'other')
