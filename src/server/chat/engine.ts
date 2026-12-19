@@ -52,9 +52,15 @@ interface ResolvedModel {
   providerOptions: Record<string, unknown>
 }
 
+interface Sub {
+  queue: ChatEvent[]
+  wake: (() => void) | null
+  cancelled: boolean
+}
+
 /** Difusión de los eventos de un turno: cada suscriptor tiene su cola; cortar uno no corta el turno. */
 class Channel {
-  private subs = new Set<{ queue: ChatEvent[]; wake: (() => void) | null }>()
+  private subs = new Set<Sub>()
   private closed = false
 
   push(event: ChatEvent): void {
@@ -71,7 +77,7 @@ class Channel {
 
   /** Se registra al llamar, no al iterar: ningún evento posterior se pierde. */
   subscribe(initial: ChatEvent[] = []): AsyncIterable<ChatEvent> {
-    const sub: { queue: ChatEvent[]; wake: (() => void) | null } = { queue: [...initial], wake: null }
+    const sub: Sub = { queue: [...initial], wake: null, cancelled: false }
     this.subs.add(sub)
     const subs = this.subs
     const isClosed = () => this.closed
@@ -79,6 +85,7 @@ class Channel {
       [Symbol.asyncIterator]: () => ({
         async next(): Promise<IteratorResult<ChatEvent>> {
           for (;;) {
+            if (sub.cancelled) return { value: undefined, done: true }
             const event = sub.queue.shift()
             if (event !== undefined) return { value: event, done: false }
             if (isClosed()) {
@@ -90,7 +97,9 @@ class Channel {
           }
         },
         async return(): Promise<IteratorResult<ChatEvent>> {
+          sub.cancelled = true
           subs.delete(sub)
+          sub.wake?.()
           return { value: undefined, done: true }
         },
       }),

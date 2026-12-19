@@ -1,0 +1,125 @@
+import { Hono, type Context } from 'hono'
+import { z } from 'zod'
+import type { Deps } from '../app.js'
+import { requireSession, type AuthEnv } from '../auth/routes.js'
+import { BusyError, ConflictError, NoModelError } from './engine.js'
+import type { ChatEvent } from './messages.js'
+import { StageError } from './stages.js'
+
+export const PING_MS = 15_000
+
+const sendBody = z.object({
+  text: z.string().trim().min(1).max(100_000),
+  attachmentIds: z.array(z.string().max(100)).max(20).default([]),
+})
+const editBody = z.object({ text: z.string().trim().min(1).max(100_000) })
+const pageQuery = z.object({
+  before: z.coerce.number().int().positive().optional(),
+  limit: z.coerce.number().int().min(1).max(200).default(50),
+})
+
+/**
+ * Un bloque `data: <json>` por evento y un comentario `: ping` cada `pingMs`. Si el cliente
+ * se va, se deja de leer la suscripción; el turno sigue hasta el final.
+ */
+export function sseResponse(events: AsyncIterable<ChatEvent>, pingMs = PING_MS): Response {
+  const it = events[Symbol.asyncIterator]()
+  const encoder = new TextEncoder()
+  let ping: ReturnType<typeof setInterval> | undefined
+  const stream = new ReadableStream<Uint8Array>({
+    start(controller) {
+      ping = setInterval(() => {
+        try {
+          controller.enqueue(encoder.encode(': ping\n\n'))
+        } catch {
+          clearInterval(ping)
+        }
+      }, pingMs)
+    },
+    async pull(controller) {
+      const r = await it.next()
+      if (r.done) {
+        clearInterval(ping)
+        controller.close()
+        return
+      }
+      controller.enqueue(encoder.encode(`data: ${JSON.stringify(r.value)}\n\n`))
+    },
+    async cancel() {
+      clearInterval(ping)
+      await it.return?.()
+    },
+  })
+  return new Response(stream, {
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8', 'Cache-Control': 'no-cache', 'X-Accel-Buffering': 'no' },
+  })
+}
+
+/** Errores que se conocen antes de abrir el stream: 409/404 en JSON. */
+function startFailure(c: Context, e: unknown): Response {
+  if (e instanceof BusyError) return c.json({ error: 'busy' }, 409)
+  if (e instanceof NoModelError) return c.json({ error: 'no_model' }, 409)
+  if (e instanceof ConflictError) return c.json({ error: e.code }, e.code === 'not_found' ? 404 : 409)
+  throw e
+}
+
+export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine'>, opts: { pingMs?: number } = {}): Hono<AuthEnv> {
+  const { engine } = deps
+  const pingMs = opts.pingMs ?? PING_MS
+  const routes = new Hono<AuthEnv>()
+  routes.use('/api/chat/*', requireSession(deps))
+
+  const stream = (c: Context, open: () => AsyncIterable<ChatEvent>): Response => {
+    try {
+      return sseResponse(open(), pingMs)
+    } catch (e) {
+      return startFailure(c, e)
+    }
+  }
+
+  routes.post('/api/chat/send', async (c) => {
+    const body = sendBody.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'invalid input' }, 400)
+    return stream(c, () => engine.send(body.data))
+  })
+
+  routes.post('/api/chat/start', (c) => stream(c, () => engine.start()))
+
+  routes.post('/api/chat/stop', (c) => c.json({ stopped: engine.stop() }))
+
+  routes.post('/api/chat/regenerate/:id', (c) => stream(c, () => engine.regenerate(c.req.param('id'))))
+
+  routes.post('/api/chat/edit/:id', async (c) => {
+    const body = editBody.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'invalid input' }, 400)
+    return stream(c, () => engine.editAndResend(c.req.param('id'), body.data.text))
+  })
+
+  routes.post('/api/chat/brief/confirm', (c) => {
+    try {
+      const s = engine.confirmBrief()
+      return c.json({ stage: s.stage, briefConfirmed: s.briefConfirmed })
+    } catch (e) {
+      if (e instanceof StageError) return c.json({ error: e.message }, 409)
+      throw e
+    }
+  })
+
+  routes.get('/api/chat/state', (c) => {
+    const s = engine.state()
+    return c.json({ stage: s.stage, brief: s.brief, briefConfirmed: s.briefConfirmed, styleGuide: s.styleGuide, running: engine.running })
+  })
+
+  routes.get('/api/chat/messages', (c) => {
+    const q = pageQuery.safeParse({ before: c.req.query('before'), limit: c.req.query('limit') })
+    if (!q.success) return c.json({ error: 'invalid input' }, 400)
+    return c.json(engine.messages.page(q.data))
+  })
+
+  routes.get('/api/chat/stream', (c) => {
+    const events = engine.subscribe()
+    return events ? sseResponse(events, pingMs) : c.body(null, 204)
+  })
+
+  return routes
+}

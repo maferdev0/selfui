@@ -10,6 +10,7 @@ import { createModelRoutes, type LlmRegistry } from './llm/providers.js'
 import { previewApp, siteApp } from './site/serve.js'
 import { submissionsApp } from './site/forms.js'
 import type { Engine } from './chat/engine.js'
+import { createChatRoutes } from './chat/routes.js'
 
 export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys; store: VersionStore; llm: LlmRegistry; engine: Engine }
 
@@ -21,6 +22,7 @@ function createAdmin(deps: Deps): Hono {
   admin.route('/', createModelRoutes(deps))
   admin.route('/', previewApp(deps))
   admin.route('/', submissionsApp(deps))
+  admin.route('/', createChatRoutes(deps))
   admin.get('/api/health', (c) => c.json({ ok: true }))
   return admin
 }
