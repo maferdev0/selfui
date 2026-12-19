@@ -20,15 +20,22 @@ const patch = (body: unknown, c = cookie) =>
 describe('/api/settings', () => {
   it('devuelve nombre del sitio, idioma y modelo elegido', async () => {
     const r = await app.request('/api/settings', { headers: { host: ADMIN, cookie } })
-    expect(await r.json()).toEqual({ siteName: '', locale: 'es', currentModel: null })
+    expect(await r.json()).toEqual({ siteName: '', locale: 'es', currentModel: null, webSearch: true })
   })
 
   it('PATCH guarda nombre (recortado) e idioma', async () => {
     const r = await patch({ siteName: '  Taller Mafer ', locale: 'en' })
     expect(r.status).toBe(200)
-    expect(await r.json()).toEqual({ siteName: 'Taller Mafer', locale: 'en', currentModel: null })
+    expect(await r.json()).toEqual({ siteName: 'Taller Mafer', locale: 'en', currentModel: null, webSearch: true })
     expect(deps.settings.get('locale')).toBe('en')
     expect(await (await patch({ siteName: 'Otro' })).json()).toMatchObject({ siteName: 'Otro', locale: 'en' })
+  })
+
+  it('PATCH enciende y apaga la búsqueda web', async () => {
+    expect(await (await patch({ webSearch: false })).json()).toMatchObject({ webSearch: false })
+    expect(deps.settings.get('webSearch')).toBe(false)
+    expect((await patch({ webSearch: 'no' })).status).toBe(400)
+    expect(await (await patch({ webSearch: true })).json()).toMatchObject({ webSearch: true })
   })
 
   it('rechaza idioma desconocido, campos ajenos o nombre demasiado largo', async () => {

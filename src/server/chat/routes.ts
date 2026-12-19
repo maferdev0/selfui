@@ -9,6 +9,8 @@ import { StageError } from './stages.js'
 import { checkAttachments, UnknownAttachmentError, UnsupportedAttachmentsError } from '../attachments/store.js'
 import { listAllModels } from '../llm/providers.js'
 import type { ModelRef } from '../llm/capabilities.js'
+import { isPage, pageUrl } from '../site/render.js'
+import type { VNode } from '../versions/store.js'
 
 /** Modelos sugeridos cuando el actual no lee un adjunto: visibles y que leen todos los tipos del mensaje. */
 export const MAX_SUGGESTED_MODELS = 3
@@ -74,7 +76,14 @@ export function startFailure(c: Context, e: unknown): Response {
   throw e
 }
 
-export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine' | 'keys' | 'settings' | 'llm'>, opts: { pingMs?: number } = {}): Hono<AuthEnv> {
+/** Lo que la consola necesita del borrador: qué mostrar en la vista previa y si tiene errores. */
+export function draftView(node: VNode | null) {
+  if (!node) return null
+  const pages = [...new Set(Object.keys(node.manifest).filter(isPage).map(pageUrl))].sort()
+  return { id: node.id, summary: node.summary, createdAt: node.createdAt, hasErrors: node.hasErrors, errors: node.errors, pages }
+}
+
+export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine' | 'keys' | 'settings' | 'llm' | 'store'>, opts: { pingMs?: number } = {}): Hono<AuthEnv> {
   const { engine } = deps
   const pingMs = opts.pingMs ?? PING_MS
   const routes = new Hono<AuthEnv>()
@@ -154,7 +163,14 @@ export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine' | 'keys' | 'se
 
   routes.get('/api/chat/state', (c) => {
     const s = engine.state()
-    return c.json({ stage: s.stage, brief: s.brief, briefConfirmed: s.briefConfirmed, styleGuide: s.styleGuide, running: engine.running })
+    return c.json({
+      stage: s.stage,
+      brief: s.brief,
+      briefConfirmed: s.briefConfirmed,
+      styleGuide: s.styleGuide,
+      running: engine.running,
+      draft: draftView(deps.store.draft()),
+    })
   })
 
   routes.get('/api/chat/messages', (c) => {

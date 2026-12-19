@@ -32,7 +32,9 @@ const web: WebSource = process.env.SELFUI_VITE_URL && !config.production
   ? { devServer: process.env.SELFUI_VITE_URL }
   : { dir: join(projectRoot(), 'dist', 'web') }
 // Al construirse, el motor marca como detenido cualquier turno que quedó colgado.
-const app = createApp({ ...base, engine: new Engine(base) }, { web })
+// SOLO PRUEBAS: con el proveedor simulado, las pruebas de punta a punta le dictan el guion por HTTP.
+const testRoutes = process.env.SELFUI_FAKE_LLM === '1' && !config.production
+const app = createApp({ ...base, engine: new Engine(base) }, { web, testRoutes })
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`selfui escuchando en :${info.port} (sitio ${config.siteHost}, admin ${config.adminHost})`)

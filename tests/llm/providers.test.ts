@@ -328,3 +328,23 @@ describe('rutas de modelos', () => {
     expect((await call('PUT', '/api/models/fake:basic/hidden', { hidden: 'sí' })).status).toBe(400)
   })
 })
+
+describe('FakeProvider: ritmo y reinicio (para las pruebas de la consola)', () => {
+  it('delayMs separa las partes del stream', async () => {
+    const fake = new FakeProvider()
+    fake.script([{ text: 'a b c d' }], { delayMs: 30 })
+    const started = Date.now()
+    expect(await streamText({ model: fake.languageModel('basic'), prompt: 'x' }).text).toBe('a b c d')
+    // stream-start, text-start, 4 deltas, text-end y finish: al menos 7 esperas de 30 ms.
+    expect(Date.now() - started).toBeGreaterThanOrEqual(7 * 30 - 15)
+  })
+
+  it('reset() vacía los turnos encolados', async () => {
+    const fake = new FakeProvider()
+    fake.script([{ text: 'viejo' }])
+    fake.reset()
+    fake.script([{ text: 'nuevo' }])
+    expect(await streamText({ model: fake.languageModel('basic'), prompt: 'x' }).text).toBe('nuevo')
+    await expect(generateText({ model: fake.languageModel('basic'), prompt: 'y' })).rejects.toThrow(/guion/)
+  })
+})

@@ -15,10 +15,18 @@ import { createProposalRoutes } from './proposals/routes.js'
 import { createAttachmentRoutes } from './attachments/routes.js'
 import { createSettingsRoutes } from './settingsRoutes.js'
 import { consoleApp, type WebSource } from './console.js'
+import { createTestRoutes } from './testRoutes.js'
 
 export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys; store: VersionStore; llm: LlmRegistry; engine: Engine }
 
-function createAdmin(deps: Deps, web: WebSource | undefined): Hono {
+export interface AppOptions {
+  /** De dónde sale la consola en el host de admin; sin él, solo la API. Nunca en el host público. */
+  web?: WebSource
+  /** SOLO PRUEBAS: rutas `/api/_test/*` para guionar el proveedor simulado desde el navegador. */
+  testRoutes?: boolean
+}
+
+function createAdmin(deps: Deps, { web, testRoutes = false }: AppOptions): Hono {
   const admin = new Hono()
   admin.use('*', originGuard(deps.config))
   admin.route('/', createAuthRoutes(deps))
@@ -30,15 +38,15 @@ function createAdmin(deps: Deps, web: WebSource | undefined): Hono {
   admin.route('/', createProposalRoutes(deps))
   admin.route('/', createAttachmentRoutes(deps))
   admin.route('/', createSettingsRoutes(deps))
+  if (testRoutes) admin.route('/', createTestRoutes(deps))
   admin.get('/api/health', (c) => c.json({ ok: true }))
   // Lo último: la consola responde lo que ninguna ruta del servidor tomó.
   if (web) admin.route('/', consoleApp(web))
   return admin
 }
 
-/** `web`: de dónde sale la consola en el host de admin; sin él, solo la API. Nunca en el host público. */
-export function createApp(deps: Deps, opts: { web?: WebSource } = {}): Hono {
-  const admin = createAdmin(deps, opts.web)
+export function createApp(deps: Deps, opts: AppOptions = {}): Hono {
+  const admin = createAdmin(deps, opts)
   const site = siteApp(deps)
   const app = new Hono()
   app.get('/_health', (c) => c.text('ok'))

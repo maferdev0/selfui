@@ -39,6 +39,8 @@ describe('consola compilada en el host de admin', () => {
     expect(r.headers.get('content-security-policy')).toBe(CONSOLE_CSP)
     expect(CONSOLE_CSP).toContain("script-src 'self';")
     expect(CONSOLE_CSP).toContain("frame-ancestors 'none'")
+    // Imágenes del Markdown del asistente: adjuntos propios o https (con no-referrer); nunca http.
+    expect(CONSOLE_CSP).toContain("img-src 'self' data: blob: https:;")
     expect(r.headers.get('x-content-type-options')).toBe('nosniff')
   })
 

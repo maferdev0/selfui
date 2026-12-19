@@ -7,9 +7,12 @@ import { Hono } from 'hono'
 /** De dónde sale la consola: la compilación (`dist/web`) o, en desarrollo, el servidor de Vite. */
 export type WebSource = { dir: string } | { devServer: string }
 
-/** CSP de la consola. Los iframes de vista previa son del mismo host (`frame-src 'self'`). */
+/**
+ * CSP de la consola. Los iframes de vista previa son del mismo host (`frame-src 'self'`). Las
+ * imágenes `https:` son las que el asistente cita en Markdown (se piden sin referrer).
+ */
 export const CONSOLE_CSP =
-  "default-src 'self'; frame-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; " +
+  "default-src 'self'; frame-src 'self'; img-src 'self' data: blob: https:; style-src 'self' 'unsafe-inline'; script-src 'self'; " +
   "connect-src 'self'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'"
 
 const SECURITY_HEADERS = {

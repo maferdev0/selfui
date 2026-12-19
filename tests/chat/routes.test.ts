@@ -138,6 +138,7 @@ describe('rutas del chat', () => {
       briefConfirmed: false,
       styleGuide: null,
       running: null,
+      draft: null,
     })
     const ok = await call('POST', '/api/chat/brief/confirm')
     expect(ok.status).toBe(200)
@@ -187,5 +188,27 @@ describe('sseResponse', () => {
     expect(raw.startsWith('data: {"type":"text-delta","text":"a"}\n\n')).toBe(true)
     expect(raw).toContain(': ping\n\n')
     expect(raw.endsWith('data: {"type":"done","messageId":"m"}\n\n')).toBe(true)
+  })
+
+})
+
+describe('estado de la conversación', () => {
+  it('state informa el borrador: id, resumen, errores y páginas', async () => {
+    const blob = (text: string) => deps.store.putBlob(Buffer.from(text))
+    const node = deps.store.commit({
+      parentId: null,
+      manifest: { 'index.html': blob('<h1>Hola</h1>'), 'contacto/index.html': blob('<h1>C</h1>'), 'sobre.html': blob('<h1>S</h1>'), '_partials/x.liquid': blob('x'), 'styles.css': blob('') },
+      summary: 'Primera versión',
+      errors: ['index.html: falta algo'],
+    })
+    const state = (await (await call('GET', '/api/chat/state')).json()) as { draft: unknown }
+    expect(state.draft).toEqual({
+      id: node.id,
+      summary: 'Primera versión',
+      createdAt: node.createdAt,
+      hasErrors: true,
+      errors: ['index.html: falta algo'],
+      pages: ['/', '/contacto', '/sobre'],
+    })
   })
 })

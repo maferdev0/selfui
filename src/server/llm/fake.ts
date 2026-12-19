@@ -26,13 +26,19 @@ const usage = (input: number, output: number) => ({
 export class FakeProvider implements Provider {
   /** Opciones recibidas en cada llamada (prompt, herramientas, providerOptions…), en orden. */
   readonly calls: FakeCall[] = []
-  private turns: FakeStep[][] = []
+  private turns: { steps: FakeStep[]; delayMs: number }[] = []
   private toolSeq = 0
 
   constructor(private models: { id: string; label: string }[] = [{ id: 'basic', label: 'Modelo simulado' }]) {}
 
-  script(steps: FakeStep[]): void {
-    this.turns.push([...steps])
+  /** Encola un turno. `delayMs`: espera entre partes del stream (para ver un turno largo en curso). */
+  script(steps: FakeStep[], opts: { delayMs?: number } = {}): void {
+    this.turns.push({ steps: [...steps], delayMs: opts.delayMs ?? 0 })
+  }
+
+  /** Descarta los turnos encolados que no se usaron. */
+  reset(): void {
+    this.turns = []
   }
 
   async listModels(): Promise<{ id: string; label: string }[]> {
@@ -55,10 +61,11 @@ export class FakeProvider implements Provider {
   }
 
   /** Pasos de la próxima respuesta del modelo: textos hasta herramientas o error, inclusive. */
-  private nextResponse(modelId: string, options: CallOptions): FakeStep[] {
+  private nextResponse(modelId: string, options: CallOptions): { steps: FakeStep[]; delayMs: number } {
     this.calls.push({ ...options, modelId })
-    const turn = this.turns[0]
-    if (!turn) throw new Error('FakeProvider: no hay guion para esta llamada; usá script() antes')
+    const current = this.turns[0]
+    if (!current) throw new Error('FakeProvider: no hay guion para esta llamada; usá script() antes')
+    const turn = current.steps
     const out: FakeStep[] = []
     while (turn.length > 0) {
       const step = turn[0]!
@@ -70,7 +77,7 @@ export class FakeProvider implements Provider {
       if ('error' in step) break
     }
     if (turn.length === 0) this.turns.shift()
-    return out
+    return { steps: out, delayMs: current.delayMs }
   }
 
   private toolCall(step: { tool: string; input: unknown }) {
@@ -78,7 +85,7 @@ export class FakeProvider implements Provider {
   }
 
   private generate(modelId: string, options: CallOptions): GenerateResult {
-    const steps = this.nextResponse(modelId, options)
+    const { steps } = this.nextResponse(modelId, options)
     const content: GenerateResult['content'] = []
     for (const step of steps) {
       if ('error' in step) throw new Error(step.error)
@@ -95,7 +102,7 @@ export class FakeProvider implements Provider {
   }
 
   private stream(modelId: string, options: CallOptions): StreamResult {
-    const steps = this.nextResponse(modelId, options)
+    const { steps, delayMs } = this.nextResponse(modelId, options)
     const parts: (StreamPart | { fail: string })[] = [{ type: 'stream-start', warnings: [] }]
     let textId = 0
     let output = 0
@@ -128,8 +135,8 @@ export class FakeProvider implements Provider {
     let i = 0
     const stream = new ReadableStream<StreamPart>({
       async pull(controller) {
-        // Una parte por vuelta del event loop, para que detener a mitad sea observable.
-        await new Promise((resolve) => setImmediate(resolve))
+        // Una parte por vuelta del event loop (o cada `delayMs`), para que detener a mitad sea observable.
+        await new Promise((resolve) => (delayMs > 0 ? setTimeout(resolve, delayMs) : setImmediate(resolve)))
         if (signal?.aborted) return controller.error(signal.reason ?? new Error('aborted'))
         const part = parts[i++]
         if (part === undefined) return controller.close()
