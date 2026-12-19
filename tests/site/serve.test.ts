@@ -79,6 +79,40 @@ describe('sitio público', () => {
       parse.mockRestore()
     }
   })
+  it('un render en curso del publicado anterior no contamina la caché del nuevo', async () => {
+    const a = await commitSite(deps.store, { 'index.html': 'uno' })
+    const b = await commitSite(deps.store, { 'index.html': 'dos' })
+    deps.store.publish(a.id)
+    const orig = Liquid.prototype.render
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    let reached!: () => void
+    const atRender = new Promise<void>((r) => (reached = r))
+    const spy = vi.spyOn(Liquid.prototype, 'render').mockImplementationOnce(async function (this: Liquid, ...args: Parameters<Liquid['render']>) {
+      reached()
+      await gate
+      return orig.apply(this, args)
+    })
+    try {
+      const slow = pub('/') // A: render de `a`, frenado
+      await atRender
+      deps.store.publish(b.id)
+      expect(await (await pub('/')).text()).toBe('dos') // B
+      release()
+      expect(await (await slow).text()).toBe('uno')
+      expect(await (await pub('/')).text()).toBe('dos') // C: no debe salir el HTML de `a`
+    } finally {
+      spy.mockRestore()
+    }
+  })
+  it('la caché se invalida si cambia el nombre del sitio', async () => {
+    const a = await commitSite(deps.store, { 'index.html': '{{ site.name }}' })
+    deps.store.publish(a.id)
+    deps.settings.set('siteName', 'Uno')
+    expect(await (await pub('/')).text()).toBe('Uno')
+    deps.settings.set('siteName', 'Otro')
+    expect(await (await pub('/')).text()).toBe('Otro')
+  })
   it('/assets/site.css sirve _derived/site.css con clases usadas en el HTML', async () => {
     const a = await commitSite(deps.store, { 'index.html': '<h1 class="text-3xl font-bold">x</h1>' })
     deps.store.publish(a.id)
@@ -112,8 +146,8 @@ describe('sitio público', () => {
   })
 })
 
-async function previewToken(cookie: string): Promise<string> {
-  const r = await admin('/api/preview-token', cookie)
+async function previewToken(cookie: string, nodeId: string): Promise<string> {
+  const r = await admin(`/api/preview-token?node=${nodeId}`, cookie)
   expect(r.status).toBe(200)
   const body = (await r.json()) as { token: string; expiresAt: number }
   expect(body.expiresAt).toBeGreaterThan(Date.now() + 59 * 60 * 1000)
@@ -121,19 +155,30 @@ async function previewToken(cookie: string): Promise<string> {
 }
 
 describe('preview', () => {
-  it('el token exige sesión y no existe en el host público', async () => {
-    expect((await admin('/api/preview-token')).status).toBe(401)
+  it('el token exige sesión, un nodo existente y no existe en el host público', async () => {
+    const a = await commitSite(deps.store, { 'index.html': 'x' })
+    expect((await admin(`/api/preview-token?node=${a.id}`)).status).toBe(401)
     const cookie = await loginAs(app, deps)
-    expect((await pub('/api/preview-token', { cookie })).status).toBe(404)
-    const r = await admin('/api/preview-token', cookie)
+    expect((await pub(`/api/preview-token?node=${a.id}`, { cookie })).status).toBe(404)
+    expect((await admin('/api/preview-token', cookie)).status).toBe(400)
+    expect((await admin('/api/preview-token?node=noexiste', cookie)).status).toBe(400)
+    const r = await admin(`/api/preview-token?node=${a.id}`, cookie)
     expect(r.headers.get('cache-control')).toBe('no-store')
+  })
+  it('el token de un nodo no sirve para otro', async () => {
+    const cookie = await loginAs(app, deps)
+    const a = await commitSite(deps.store, { 'index.html': 'A' })
+    const b = await commitSite(deps.store, { 'index.html': 'B' })
+    const tokenA = await previewToken(cookie, a.id)
+    expect((await admin(`/preview/${tokenA}/${a.id}/`)).status).toBe(200)
+    expect((await admin(`/preview/${tokenA}/${b.id}/`)).status).toBe(404)
   })
   it('sin token, con token inválido o vencido → 404; la cookie sola no alcanza', async () => {
     const cookie = await loginAs(app, deps)
     const a = await commitSite(deps.store, { 'index.html': 'x' })
-    const good = await previewToken(cookie)
-    const expired = createPreviewToken(deps.masterKey, Date.now() - 2 * 60 * 60 * 1000).token
-    const forged = createPreviewToken(Buffer.alloc(32, 2)).token
+    const good = await previewToken(cookie, a.id)
+    const expired = createPreviewToken(deps.masterKey, a.id, Date.now() - 2 * 60 * 60 * 1000).token
+    const forged = createPreviewToken(Buffer.alloc(32, 2), a.id).token
     const tampered = good.replace(/^\d+/, (n) => String(Number(n) + 1000))
     for (const url of [`/preview/${a.id}/`, `/preview/x/${a.id}/`, `/preview/${expired}/${a.id}/`, `/preview/${forged}/${a.id}/`, `/preview/${tampered}/${a.id}/`]) {
       const r = await admin(url, cookie)
@@ -144,9 +189,9 @@ describe('preview', () => {
   })
   it('con token válido sirve cualquier nodo en sandbox y reescribe rutas absolutas', async () => {
     const cookie = await loginAs(app, deps)
-    const token = await previewToken(cookie)
     const a = await commitSite(deps.store, { 'index.html': '<link rel="stylesheet" href="/assets/site.css"><a href="/a">a</a><a href="//x.com/">x</a>', 'a.html': 'A' })
     await commitSite(deps.store, { 'index.html': 'otro' })
+    const token = await previewToken(cookie, a.id)
     const prefix = `/preview/${token}/${a.id}`
     const r = await admin(`${prefix}/`)
     expect(r.status).toBe(200)
@@ -164,11 +209,12 @@ describe('preview', () => {
     expect(css.status).toBe(200)
     expect(css.headers.get('content-security-policy')).toContain('sandbox')
     expect((await admin(`/preview/${token}/noexiste/`)).status).toBe(404)
+    expect((await admin(`/preview/${createPreviewToken(deps.masterKey, 'noexiste').token}/noexiste/`)).status).toBe(404)
   })
   it('rutas _… dan 404 en preview', async () => {
     const cookie = await loginAs(app, deps)
-    const token = await previewToken(cookie)
     const a = await commitSite(deps.store, { 'index.html': 'x', '_partials/h.html': 'p', '_collections/x/schema.json': '{"label":"X","fields":[]}' })
+    const token = await previewToken(cookie, a.id)
     for (const url of ['/_collections/x/schema.json', '/_partials/h.html']) {
       expect((await admin(`/preview/${token}/${a.id}${url}`)).status, url).toBe(404)
     }

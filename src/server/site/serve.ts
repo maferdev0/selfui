@@ -71,15 +71,15 @@ export function siteApp(deps: Deps): Hono {
     return serveNode(c, node)
   })
 
-  // HTML renderizado del nodo publicado; se vacía cuando cambia el publicado.
-  let cacheNodeId: string | null = null
-  const cache: PageCache = new Map()
+  // HTML renderizado del publicado. Un Map nuevo por (nodo, datos del sitio): un render en curso
+  // escribe en el Map que tomó antes de esperar, así nunca contamina la caché de otro publicado.
+  let current: { key: string; map: PageCache } = { key: '', map: new Map() }
   async function serveNode(c: Context, node: VNode): Promise<Response> {
-    if (cacheNodeId !== node.id) {
-      cache.clear()
-      cacheNodeId = node.id
-    }
-    return send(c, await renderPage(node, deps.store, rawPath(c), siteInfo(deps), cache))
+    const site = siteInfo(deps)
+    const key = JSON.stringify([node.id, site.name, site.url])
+    if (current.key !== key) current = { key, map: new Map() }
+    const cache = current.map
+    return send(c, await renderPage(node, deps.store, rawPath(c), site, cache))
   }
   return app
 }
@@ -90,7 +90,7 @@ function rewriteForPreview(html: string, prefix: string): string {
 }
 
 /**
- * Host de admin. `GET /api/preview-token` (con sesión) entrega un token firmado de una hora;
+ * Host de admin. `GET /api/preview-token?node=<id>` (con sesión) entrega un token firmado de una hora, válido solo para ese nodo;
  * `GET /preview/<token>/<nodeId>/…` sirve cualquier nodo sin mirar la cookie, en un documento
  * con `sandbox` (sin `allow-same-origin`), así el JS del árbol no puede usar la sesión.
  * Token inválido o vencido → 404.
@@ -99,14 +99,16 @@ export function previewApp(deps: Deps): Hono<AuthEnv> {
   const app = new Hono<AuthEnv>()
   app.get('/api/preview-token', requireSession(deps), (c) => {
     c.header('Cache-Control', 'no-store')
-    return c.json(createPreviewToken(deps.masterKey))
+    const nodeId = c.req.query('node')
+    if (!nodeId || !deps.store.get(nodeId)) return c.json({ error: 'node inválido' }, 400)
+    return c.json(createPreviewToken(deps.masterKey, nodeId))
   })
   app.get('/preview/:token/:nodeId/*', async (c) => {
     const headers = { 'Content-Security-Policy': PREVIEW_CSP, 'Referrer-Policy': 'no-referrer', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' }
     const notFound = () => c.text('Not found', 404, headers)
     const token = c.req.param('token')
     const nodeId = c.req.param('nodeId')
-    if (!verifyPreviewToken(deps.masterKey, token)) return notFound()
+    if (!verifyPreviewToken(deps.masterKey, token, nodeId)) return notFound()
     const node = deps.store.get(nodeId)
     if (!node) return notFound()
     const prefix = `/preview/${token}/${nodeId}`
