@@ -103,6 +103,16 @@ function staticConsole(dirPath: string): Hono {
   return app
 }
 
+/** URL en el servidor de Vite para el pedido `requestUrl`: mismo origen que `devServer` siempre. */
+export function devTarget(devServer: string, requestUrl: string): URL {
+  const req = new URL(requestUrl)
+  const url = new URL(devServer)
+  url.pathname = req.pathname
+  url.search = req.search
+  url.hash = ''
+  return url
+}
+
 /**
  * Solo desarrollo: reenvía al servidor de Vite lo que no es API, así `admin.localhost:3000` sirve
  * la consola con recarga en caliente (el websocket de HMR va directo al puerto de Vite).
@@ -111,7 +121,9 @@ function viteProxy(devServer: string): Hono {
   const app = new Hono()
   app.on(['GET', 'HEAD'], '*', async (c) => {
     if (SERVER_PREFIXES.some((p) => c.req.path.startsWith(p))) return c.json({ error: 'not found' }, 404)
-    const url = new URL(c.req.path + (new URL(c.req.url).search ?? ''), devServer)
+    // El destino sale siempre del servidor de Vite: una ruta como `//otro.host/x` resuelta contra
+    // él cambiaría de host, por eso ruta y consulta se asignan aparte.
+    const url = devTarget(devServer, c.req.url)
     const res = await fetch(url, { method: c.req.method, headers: { accept: c.req.header('accept') ?? '*/*' } })
     const headers = new Headers(res.headers)
     headers.delete('content-encoding')

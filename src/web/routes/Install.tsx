@@ -20,7 +20,7 @@ export function Install({ onDone }: { onDone: () => void }) {
     e.preventDefault()
     const local = {
       ...(token.trim() === '' ? { token: t('install.error.token') } : {}),
-      ...(username.trim() === '' ? { username: t('install.username') } : {}),
+      ...(username.trim() === '' ? { username: t('install.error.username') } : {}),
       ...(password.length < 10 ? { password: t('install.password.hint') } : {}),
     }
     setErrors(local)

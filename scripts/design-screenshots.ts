@@ -3,7 +3,7 @@
  * pantalla de puesta en marcha con una clave guardada y un error de campo, a 2x.
  * Uso: npx tsx scripts/design-screenshots.ts
  */
-import { chromium } from 'playwright'
+import { chromium } from '@playwright/test'
 import globalSetup from '../tests/e2e/global-setup.js'
 
 const ADMIN = 'http://admin.localhost:3100'

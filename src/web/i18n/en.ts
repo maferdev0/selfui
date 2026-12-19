@@ -32,6 +32,7 @@ export const en: Record<MessageKey, string> = {
   'install.note.token': 'The key is printed in a box in the logs every time the server starts without a user. It works once.',
   'install.note.single': 'No sign-ups, no invitations: this is the only way into the console.',
   'install.error.token': 'The installation key is not valid.',
+  'install.error.username': 'Enter a username.',
   'install.error.done': 'A user already exists. Sign in with it.',
 
   'login.kicker': 'Access',
@@ -73,7 +74,8 @@ export const en: Record<MessageKey, string> = {
   'setup.submit': 'Finish',
   'setup.error.model': 'Pick a model.',
   'setup.error.siteName': 'Give the site a name.',
-  'setup.error.save': 'Could not save. Check the fields and try again.',
+  'setup.error.modelSave': 'Could not select that model ({detail}). Try another or check the provider key.',
+  'setup.error.settingsSave': 'The model is selected, but the site name and language could not be saved ({detail}).',
 
   'ready.kicker': 'Ready',
   'ready.title': 'Installation is complete',

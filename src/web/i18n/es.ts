@@ -31,6 +31,7 @@ export const es = {
   'install.note.token': 'La clave se imprime en un recuadro en los logs cada vez que el servidor arranca sin usuario. Sirve una sola vez.',
   'install.note.single': 'No hay registro ni invitaciones: este es el único acceso a la consola.',
   'install.error.token': 'La clave de instalación no es válida.',
+  'install.error.username': 'Poné un nombre de usuario.',
   'install.error.done': 'Ya hay un usuario creado. Entrá con él.',
 
   'login.kicker': 'Acceso',
@@ -72,7 +73,8 @@ export const es = {
   'setup.submit': 'Terminar',
   'setup.error.model': 'Elegí un modelo.',
   'setup.error.siteName': 'Poné un nombre para el sitio.',
-  'setup.error.save': 'No se pudo guardar. Revisá los datos e intentá de nuevo.',
+  'setup.error.modelSave': 'No se pudo elegir ese modelo ({detail}). Probá con otro o revisá la clave del proveedor.',
+  'setup.error.settingsSave': 'El modelo quedó elegido, pero no se pudieron guardar el nombre y el idioma ({detail}).',
 
   'ready.kicker': 'Listo',
   'ready.title': 'La instalación está completa',

@@ -19,7 +19,7 @@ class AbortedUploadError extends Error {}
 async function readLimited(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Buffer | null> {
   if (!body) return Buffer.alloc(0)
   const reader = body.getReader()
-  let chunks: Uint8Array[] = []
+  const chunks: Uint8Array[] = []
   let size = 0
   for (;;) {
     let step: ReadableStreamReadResult<Uint8Array>
@@ -36,9 +36,7 @@ async function readLimited(body: ReadableStream<Uint8Array> | null, limit: numbe
     }
     chunks.push(step.value)
   }
-  const whole = Buffer.concat(chunks, size)
-  chunks = [] // que los trozos no sigan vivos mientras se parsea el multipart
-  return whole
+  return Buffer.concat(chunks, size)
 }
 
 /** RFC 6266: nombre ASCII de respaldo más `filename*` en UTF-8. */

@@ -1,4 +1,4 @@
-import { writeFileSync } from 'node:fs'
+import { chmodSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { serve } from '@hono/node-server'
 import { loadConfig } from './config.js'
@@ -51,7 +51,12 @@ if (token) {
   const bar = '+' + '-'.repeat(width + 2) + '+'
   console.log([bar, ...lines.map((l) => `| ${l.padEnd(width)} |`), bar].join('\n'))
   // SOLO PRUEBAS: los tests de punta a punta leen la clave de este archivo en vez de los logs.
-  if (process.env.SELFUI_TOKEN_FILE) writeFileSync(process.env.SELFUI_TOKEN_FILE, token, { mode: 0o600 })
+  // En producción se ignora; `mode` no aplica a un archivo que ya existía, por eso el chmod.
+  const tokenFile = config.production ? undefined : process.env.SELFUI_TOKEN_FILE
+  if (tokenFile) {
+    writeFileSync(tokenFile, token, { mode: 0o600 })
+    chmodSync(tokenFile, 0o600)
+  }
 }
 
 let closing = false

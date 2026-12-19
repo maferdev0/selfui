@@ -59,12 +59,20 @@ export function Setup({ onDone }: { onDone: () => void }) {
     setErrors(local)
     if (Object.keys(local).length > 0) return
     setBusy(true)
+    // Primero el modelo: es lo que decide si la instalación terminó (`currentModel`).
+    const detail = (err: unknown) => (err instanceof ApiError ? (err.code ?? `HTTP ${err.status}`) : t('app.unreachable'))
     try {
-      await api('/api/settings', { method: 'PATCH', json: { siteName: siteName.trim(), locale } })
-      await api('/api/models/current', { method: 'PUT', json: { ref: model, effort: 'medium' } })
+      try {
+        await api('/api/models/current', { method: 'PUT', json: { ref: model, effort: 'medium' } })
+      } catch (err) {
+        return setErrors({ model: t('setup.error.modelSave', { detail: detail(err) }) })
+      }
+      try {
+        await api('/api/settings', { method: 'PATCH', json: { siteName: siteName.trim(), locale } })
+      } catch (err) {
+        return setErrors({ form: t('setup.error.settingsSave', { detail: detail(err) }) })
+      }
       onDone()
-    } catch (err) {
-      setErrors({ form: err instanceof ApiError && err.status === 400 ? t('setup.error.save') : t('app.unreachable') })
     } finally {
       setBusy(false)
     }

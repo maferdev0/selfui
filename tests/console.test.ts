@@ -1,28 +1,30 @@
-import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../src/server/app.js'
-import { CONSOLE_CSP } from '../src/server/console.js'
+import { CONSOLE_CSP, consoleApp, devTarget } from '../src/server/console.js'
 import { makeDeps } from './helpers.js'
 
 const ADMIN = 'admin.mafer.dev'
+/** Carpeta propia de la prueba: la consola en `web/` y, al lado, un archivo que no debe alcanzarse. */
+let parent: string
 let dir: string
 let app: ReturnType<typeof createApp>
 
 beforeAll(() => {
-  dir = mkdtempSync(join(tmpdir(), 'selfui-web-'))
-  mkdirSync(join(dir, 'assets'))
+  parent = mkdtempSync(join(tmpdir(), 'selfui-web-'))
+  dir = join(parent, 'web')
+  mkdirSync(join(dir, 'assets'), { recursive: true })
   writeFileSync(join(dir, 'index.html'), '<!doctype html><title>consola</title><div id="root"></div>')
   writeFileSync(join(dir, 'assets', 'main-abc123.js'), 'console.log(1)')
   writeFileSync(join(dir, 'assets', 'main-abc123.css'), 'body{}')
   writeFileSync(join(dir, 'favicon.svg'), '<svg/>')
-  writeFileSync(join(dir, '..', 'fuera-de-la-consola.txt'), 'secreto')
+  writeFileSync(join(parent, 'fuera-de-la-consola.txt'), 'secreto')
   app = createApp(makeDeps(), { web: { dir } })
 })
 afterAll(() => {
-  rmSync(dir, { recursive: true, force: true })
-  rmSync(join(dir, '..', 'fuera-de-la-consola.txt'), { force: true })
+  rmSync(parent, { recursive: true, force: true })
 })
 
 const get = (path: string, host = ADMIN) => app.request(path, { headers: { host } })
@@ -74,6 +76,7 @@ describe('consola compilada en el host de admin', () => {
   it('no sale de la carpeta de la consola', async () => {
     for (const path of ['/../fuera-de-la-consola.txt', '/%2e%2e/fuera-de-la-consola.txt', '/assets/..%2f..%2ffuera-de-la-consola.txt', '/a%00.js']) {
       const r = await get(path)
+      expect(r.status, path).toBe(404)
       expect(await r.text()).not.toContain('secreto')
     }
   })
@@ -88,5 +91,30 @@ describe('el host público nunca sirve la consola', () => {
       expect(body).not.toContain('console.log(1)')
       expect(r.headers.get('content-security-policy')).not.toBe(CONSOLE_CSP)
     }
+  })
+})
+
+describe('proxy de desarrollo hacia Vite', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  it('el destino conserva el host de Vite aunque la ruta empiece con //', () => {
+    const dev = 'http://127.0.0.1:5173'
+    expect(devTarget(dev, 'http://admin.mafer.dev//evil.example/x?y=1').href).toBe('http://127.0.0.1:5173//evil.example/x?y=1')
+    expect(devTarget(dev, 'http://admin.mafer.dev/src/main.tsx?t=2').href).toBe('http://127.0.0.1:5173/src/main.tsx?t=2')
+  })
+
+  it('un pedido a //otro.host no sale del servidor de Vite', async () => {
+    const seen: string[] = []
+    vi.stubGlobal('fetch', async (input: URL | string) => {
+      seen.push(String(input))
+      return new Response('ok')
+    })
+    const proxy = consoleApp({ devServer: 'http://127.0.0.1:5173' })
+    const r = await proxy.request('http://admin.mafer.dev//evil.example/robar')
+    expect(r.status).toBe(200)
+    expect(seen).toHaveLength(1)
+    expect(new URL(seen[0]!).host).toBe('127.0.0.1:5173')
   })
 })
