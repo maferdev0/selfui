@@ -13,6 +13,8 @@ export const E2E_VERSIONS_PORT = 3102
 export const E2E_CONTENT_PORT = 3103
 /** Servidor propio del recorrido completo (`full.spec.ts`): de la instalación al sitio publicado. */
 export const E2E_FULL_PORT = 3104
+/** Servidor propio de la prueba responsiva (`responsive.spec.ts`): todas las pantallas a cuatro anchos. */
+export const E2E_RESPONSIVE_PORT = 3105
 
 interface Server {
   token: string
@@ -70,12 +72,13 @@ async function startServer(port: number): Promise<Server> {
 /** Compila la consola, arranca los servidores y deja sus claves de instalación en el entorno. */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   execFileSync('npx', ['vite', 'build', '--logLevel', 'warn'], { stdio: 'inherit' })
-  const [install, chat, versions, content, full] = await Promise.all([
+  const [install, chat, versions, content, full, responsive] = await Promise.all([
     startServer(E2E_PORT),
     startServer(E2E_CHAT_PORT),
     startServer(E2E_VERSIONS_PORT),
     startServer(E2E_CONTENT_PORT),
     startServer(E2E_FULL_PORT),
+    startServer(E2E_RESPONSIVE_PORT),
   ])
   process.env.TEST_INSTALL_TOKEN = install.token
   process.env.TEST_BASE_PORT = String(E2E_PORT)
@@ -87,7 +90,9 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.TEST_CONTENT_PORT = String(E2E_CONTENT_PORT)
   process.env.TEST_FULL_INSTALL_TOKEN = full.token
   process.env.TEST_FULL_PORT = String(E2E_FULL_PORT)
+  process.env.TEST_RESPONSIVE_INSTALL_TOKEN = responsive.token
+  process.env.TEST_RESPONSIVE_PORT = String(E2E_RESPONSIVE_PORT)
   return async () => {
-    await Promise.all([install.stop(), chat.stop(), versions.stop(), content.stop(), full.stop()])
+    await Promise.all([install.stop(), chat.stop(), versions.stop(), content.stop(), full.stop(), responsive.stop()])
   }
 }

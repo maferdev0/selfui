@@ -1,0 +1,283 @@
+import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
+import { audit, contextFor, inViewport, SIZES, type Size } from './audit.js'
+
+/**
+ * La consola es responsiva: cada pantalla a 320, 390, 768 y 1280 px de ancho, sin desplazamiento
+ * horizontal, con su control principal a la vista y, en táctil, objetivos de 44 px. Servidor propio
+ * (ver global-setup), así la instalación y la puesta en marcha se ven antes de que existan.
+ */
+const PORT = process.env.TEST_RESPONSIVE_PORT ?? '3105'
+const ADMIN = `http://admin.localhost:${PORT}`
+const SITE = `http://localhost:${PORT}`
+const VP = '<meta name="viewport" content="width=device-width, initial-scale=1">'
+
+type FakeStep = { text: string } | { tool: string; input: unknown }
+
+test.describe.configure({ mode: 'serial' })
+let base: BrowserContext
+let page: Page
+
+async function ok(method: string, path: string, body?: unknown): Promise<string> {
+  const r = await page.evaluate(
+    async ([m, p, b]) => {
+      const res = await fetch(p, { method: m, headers: { 'content-type': 'application/json' }, body: b === undefined ? undefined : JSON.stringify(b) })
+      return `${res.status} ${await res.text()}`
+    },
+    [method, path, body] as const,
+  )
+  expect(r.slice(0, 3), `${method} ${path}: ${r.slice(0, 200)}`).toBe('200')
+  return r.slice(4)
+}
+const script = (steps: FakeStep[], delayMs?: number) => ok('POST', '/api/_test/fake-script', { steps, ...(delayMs ? { delayMs } : {}) })
+
+/** Una pestaña nueva al tamaño pedido; con `session`, con la cookie de la pestaña base. */
+async function open(browser: Browser, size: Size, session: boolean): Promise<[BrowserContext, Page]> {
+  const ctx = await browser.newContext({ ...contextFor(size), ...(session ? { storageState: await base.storageState() } : {}) })
+  return [ctx, await ctx.newPage()]
+}
+
+/** Revisa una pantalla ya abierta: lo que `audit` encuentra y el control principal en el viewport. */
+async function check(p: Page, size: Size, label: string, primary: Locator) {
+  await expect(primary, `${label} @ ${size.name}`).toBeVisible()
+  const problems = await audit(p, size)
+  const where = await inViewport(p, primary)
+  // Blando: una corrida junta todo lo que falla en todas las pantallas y anchos.
+  expect.soft([...problems, ...(where ? [`control principal ${where}`] : [])], `${label} @ ${size.name}`).toEqual([])
+}
+
+/** Pestañas del chat (solo en angosto): pasar a la conversación o al panel de la etapa. */
+const chatTab = (p: Page, name: RegExp) => p.getByRole('tablist', { name: 'Vista del chat' }).getByRole('tab', { name })
+async function showPane(p: Page, name: RegExp) {
+  if (p.viewportSize()!.width <= 900) await chatTab(p, name).click()
+}
+
+const page_ = (title: string, body: string) =>
+  `<!doctype html><html lang="es"><head><meta charset="utf-8">${VP}<title>${title}</title><link rel="stylesheet" href="/assets/site.css"></head><body><h1>${title}</h1>${body}</body></html>`
+const proposal = (title: string) => ({
+  tool: 'create_proposal',
+  input: {
+    title,
+    rationale: `Porque el brief pide ${title.toLowerCase()}`,
+    axes: { typography: `Tipo ${title}`, structure: 'Una columna', color: 'Tinta y papel', tone: 'Directo' },
+    files: [
+      { path: 'index.html', content: page_(title, '<ul>{% for o in collections.obras.entries %}<li>{{ o.titulo }} · {{ o.lugar }}</li>{% endfor %}</ul>') },
+      { path: 'contacto.html', content: page_('Contacto', '<form method="post" action="/_forms/contacto"><input name="nombre"><input type="hidden" name="_hp"></form>') },
+      { path: 'styles.css', content: '@import "tailwindcss";\n' },
+      { path: '_collections/obras/schema.json', content: JSON.stringify({ label: 'Obras', fields: [{ name: 'titulo', type: 'text', required: true }, { name: 'lugar', type: 'text' }, { name: 'anio', type: 'number' }, { name: 'descripcion', type: 'richtext' }] }) },
+      { path: '_collections/obras/entries/casa-patio.json', content: JSON.stringify({ titulo: 'Casa patio con una higuera en el centro', lugar: 'Montevideo', anio: 2021, descripcion: 'Una casa alrededor de un **patio**.' }) },
+      { path: '_collections/obras/entries/galpon-la-paz.json', content: JSON.stringify({ titulo: 'Galpón La Paz', lugar: 'Canelones', anio: 2019 }) },
+      { path: '_forms/contacto.json', content: JSON.stringify({ fields: [{ name: 'nombre', type: 'text', required: true }, { name: 'mensaje', type: 'textarea' }] }) },
+    ],
+  },
+})
+
+interface Screen {
+  name: string
+  path: string
+  /** Lo que hay que tocar antes (abrir el panel, un diálogo…). */
+  before?: (p: Page) => Promise<void>
+  primary: (p: Page) => Locator
+}
+
+const composer = (p: Page) => p.getByRole('textbox', { name: 'Mensaje' })
+const firstNode = (p: Page) => p.getByRole('tree').getByRole('treeitem').first()
+
+/** Las pantallas de la consola con el sitio ya armado (etapa de desarrollo). */
+const SCREENS: Screen[] = [
+  { name: 'chat', path: '/', primary: composer },
+  { name: 'chat: vista previa', path: '/', before: (p) => showPane(p, /Vista previa/), primary: (p) => p.locator('iframe[title="Vista previa del borrador"]') },
+  {
+    name: 'chat: vista previa en tableta',
+    path: '/',
+    before: async (p) => {
+      await showPane(p, /Vista previa/)
+      await p.getByRole('radio', { name: 'Tableta' }).check()
+    },
+    primary: (p) => p.locator('iframe[title="Vista previa del borrador"]'),
+  },
+  { name: 'versiones', path: '/versions', primary: firstNode },
+  { name: 'versiones: panel', path: '/versions', before: (p) => firstNode(p).click(), primary: (p) => p.getByRole('button', { name: 'Comparar con…' }) },
+  {
+    name: 'versiones: comparar',
+    path: '/versions',
+    before: async (p) => {
+      await firstNode(p).click()
+      await p.getByRole('button', { name: 'Comparar con…' }).click()
+      await p.getByRole('tree').locator('[role="treeitem"][aria-selected]').nth(1).click()
+    },
+    primary: (p) => p.getByRole('region', { name: /Comparación/ }).locator('iframe').first(),
+  },
+  {
+    name: 'versiones: compactar',
+    path: '/versions',
+    before: (p) => p.getByRole('button', { name: 'Compactar historial' }).click(),
+    primary: (p) => p.getByRole('dialog').getByRole('button').last(),
+  },
+  { name: 'publicar (diálogo)', path: '/', before: (p) => p.getByRole('button', { name: 'Publicar', exact: true }).click(), primary: (p) => p.getByRole('dialog').getByRole('button', { name: 'Publicar ahora' }) },
+  { name: 'contenido', path: '/content', primary: (p) => p.getByRole('button', { name: '+ Agregar entrada' }) },
+  {
+    name: 'contenido: editar',
+    path: '/content',
+    before: (p) => p.getByRole('button', { name: /Editar casa-patio/ }).click(),
+    primary: (p) => p.getByRole('form', { name: /casa-patio/ }).getByRole('button', { name: 'Guardar' }),
+  },
+  { name: 'envíos', path: '/submissions', primary: (p) => p.getByRole('button', { name: 'Marcar leído' }).first() },
+  { name: 'archivos', path: '/files', before: (p) => p.getByRole('navigation', { name: 'Archivos' }).getByRole('button', { name: /index\.html/ }).click(), primary: (p) => p.getByLabel('Contenido de index.html') },
+  { name: 'ajustes', path: '/settings', primary: (p) => p.getByLabel('Nombre del sitio') },
+]
+
+test.beforeAll(async ({ browser }) => {
+  base = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  page = await base.newPage()
+})
+test.afterAll(async () => {
+  await base.close()
+})
+
+test('instalación, entrada y puesta en marcha caben en los cuatro anchos', async ({ browser }) => {
+  for (const size of SIZES) {
+    const [ctx, p] = await open(browser, size, false)
+    await p.goto(`${ADMIN}/`)
+    await check(p, size, 'instalación', p.getByRole('button', { name: 'Crear usuario' }))
+    await ctx.close()
+  }
+  await page.goto(`${ADMIN}/api/health`)
+  await ok('POST', '/api/auth/install', { token: process.env.TEST_RESPONSIVE_INSTALL_TOKEN, username: 'martin', password: 'una-clave-larga' })
+  await page.context().clearCookies()
+  for (const size of SIZES) {
+    const [ctx, p] = await open(browser, size, false)
+    await p.goto(`${ADMIN}/`)
+    await check(p, size, 'entrada', p.getByRole('button', { name: 'Entrar' }))
+    await ctx.close()
+  }
+  await ok('POST', '/api/auth/login', { username: 'martin', password: 'una-clave-larga' })
+  for (const size of SIZES) {
+    const [ctx, p] = await open(browser, size, true)
+    await p.goto(`${ADMIN}/`)
+    await check(p, size, 'puesta en marcha', p.getByRole('button', { name: 'Terminar' }))
+    await ctx.close()
+  }
+})
+
+test('chat en brief y en propuestas, con la conversación primero en angosto', async ({ browser }) => {
+  test.setTimeout(90_000)
+  await ok('PUT', '/api/models/current', { ref: 'fake:basic', effort: 'medium' })
+  await ok('PATCH', '/api/settings', { siteName: 'Estudio Barrios, arquitectura y paisaje', locale: 'es' })
+  await script([{ text: 'Hola, soy el asistente de este sitio. ¿Para quién es?' }])
+  await ok('POST', '/api/chat/start')
+  await script([{ tool: 'save_brief', input: { audience: 'Clientes del estudio', goal: 'Mostrar las obras con fotos grandes', references: ['estudio.example', 'otra-referencia-con-un-nombre-largo.example'], tone: 'Sobrio' } }, { text: 'Armé el brief, revisalo.' }])
+  await ok('POST', '/api/chat/send', { text: 'Un estudio de arquitectura en Montevideo', attachmentIds: [] })
+  for (const size of SIZES) {
+    const [ctx, p] = await open(browser, size, true)
+    await p.goto(`${ADMIN}/`)
+    await check(p, size, 'chat: brief', p.getByRole('button', { name: 'Está bien' }))
+    await ctx.close()
+  }
+  await ok('POST', '/api/chat/brief/confirm')
+  await script([proposal('Obras'), proposal('Taller'), { text: 'Dos direcciones.' }])
+  await ok('POST', '/api/chat/send', { text: 'Propuestas', attachmentIds: [] })
+  for (const size of SIZES) {
+    const [ctx, p] = await open(browser, size, true)
+    await p.goto(`${ADMIN}/`)
+    await check(p, size, 'chat: conversación en propuestas', composer(p))
+    await showPane(p, /Propuestas/)
+    await check(p, size, 'chat: propuestas', p.getByRole('button', { name: 'Usar esta' }).first())
+    await ctx.close()
+  }
+})
+
+test('cada pantalla de la consola cabe en los cuatro anchos', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const proposals = JSON.parse(await ok('GET', '/api/proposals')) as { rounds: { proposals: { id: string }[] }[] }
+  await script([{ tool: 'save_style_guide', input: { markdown: '# Manual' } }, { text: 'Seguimos.' }])
+  await ok('POST', `/api/proposals/${proposals.rounds[0]!.proposals[0]!.id}/use`)
+  const tree = JSON.parse(await ok('GET', '/api/versions')) as { draftId: string }
+  await ok('POST', `/api/versions/${tree.draftId}/publish`)
+  // Más versiones y una rama, así el árbol tiene carriles.
+  await ok('PUT', '/api/content/obras/galpon-la-paz', { data: { anio: 2020 } })
+  await ok('PUT', '/api/content/obras/galpon-la-paz', { data: { anio: 2018 } })
+  await ok('POST', '/api/versions/undo')
+  await ok('PUT', '/api/content/obras/casa-patio', { data: { lugar: 'Malvín' } })
+  for (const [i, data] of [{ nombre: 'Lucía Ferreira', mensaje: 'Hola, queremos ampliar una casa en Malvín. ¿Hacen visitas los sábados? https://un-enlace-muy-largo-sin-espacios.example/ruta/larga' }, { nombre: 'Martín', mensaje: 'Consulta' }].entries()) {
+    const res = await page.request.post(`${SITE}/_forms/contacto`, { headers: { 'content-type': 'application/json', accept: 'application/json', 'x-forwarded-for': `10.2.0.${i}` }, data })
+    expect(res.status()).toBe(200)
+  }
+  for (const size of SIZES) {
+    const [ctx, p] = await open(browser, size, true)
+    for (const s of SCREENS) {
+      await p.goto(`${ADMIN}${s.path}`)
+      await s.before?.(p)
+      await check(p, size, s.name, s.primary(p))
+    }
+    // La navegación: las seis secciones se alcanzan (en un teléfono, desde el menú).
+    await p.goto(`${ADMIN}/`)
+    if (size.width <= 640) await p.getByRole('button', { name: /Secciones/ }).click()
+    const links = p.getByRole('navigation', { name: 'Secciones' }).getByRole('link')
+    await expect(links).toHaveCount(6)
+    for (const link of await links.all()) expect(await inViewport(p, link), `${await link.textContent()} @ ${size.name}`).toBeNull()
+    await check(p, size, 'navegación abierta', links.last())
+    await links.nth(2).click()
+    await expect(p).toHaveURL(`${ADMIN}/content`)
+    await ctx.close()
+  }
+})
+
+for (const size of SIZES.filter((s) => s.phone)) {
+  test(`teléfono ${size.name}: la conversación va primero, se cambia a la vista previa y se ve el turno en curso desde las dos`, async ({ browser }) => {
+    const [ctx, p] = await open(browser, size, true)
+    await p.goto(`${ADMIN}/`)
+    const tabs = p.getByRole('tablist', { name: 'Vista del chat' })
+    await expect(tabs).toBeVisible()
+    await expect(chatTab(p, /Conversación/)).toHaveAttribute('aria-selected', 'true')
+    await expect(composer(p)).toBeInViewport()
+    const frame = p.locator('iframe[title="Vista previa del borrador"]')
+    await expect(frame).toBeHidden()
+    // Con el teclado: flecha a la derecha pasa a la vista previa.
+    await chatTab(p, /Conversación/).focus()
+    await p.keyboard.press('ArrowRight')
+    await expect(chatTab(p, /Vista previa/)).toHaveAttribute('aria-selected', 'true')
+    await expect(chatTab(p, /Vista previa/)).toBeFocused()
+    await expect(frame).toBeVisible()
+    await expect(composer(p)).toBeHidden()
+    await chatTab(p, /Conversación/).click()
+    await expect(composer(p)).toBeInViewport()
+
+    // Enviar desde el teléfono; mientras corre, el estado se ve también desde la vista previa.
+    await p.evaluate(async () => {
+      await fetch('/api/_test/fake-script', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ steps: [{ text: 'Recibido desde el teléfono.' }], delayMs: 400 }) })
+    })
+    await composer(p).fill(`Hola desde ${size.name}`)
+    await p.getByRole('button', { name: 'Enviar' }).click()
+    const running = p.getByRole('status').filter({ hasText: 'En curso' })
+    await expect(running).toBeVisible()
+    await chatTab(p, /Vista previa/).click()
+    await expect(running).toBeVisible()
+    await expect(running).toBeInViewport()
+    await chatTab(p, /Conversación/).click()
+    await expect(p.getByRole('log', { name: /conversación/i })).toContainText('Recibido desde el teléfono.', { timeout: 15_000 })
+    await expect(running).toBeHidden()
+    expect(await audit(p, size)).toEqual([])
+    await ctx.close()
+  })
+}
+
+test('pasar de 1280 a 390 con un mensaje escrito y un adjunto no pierde nada', async ({ browser }) => {
+  const ctx = await browser.newContext({ viewport: { width: 1280, height: 800 }, storageState: await base.storageState() })
+  const p = await ctx.newPage()
+  await p.goto(`${ADMIN}/`)
+  await composer(p).fill('Un mensaje a medio escribir')
+  await p.locator('#composer-files').setInputFiles({ name: 'plano.txt', mimeType: 'text/plain', buffer: Buffer.from('planta baja') })
+  const chip = p.getByRole('list', { name: 'Adjuntos' }).getByRole('listitem')
+  await expect(chip).toContainText('plano.txt')
+  await expect(chip).toContainText('Listo')
+  await p.setViewportSize({ width: 390, height: 844 })
+  await expect(composer(p)).toHaveValue('Un mensaje a medio escribir')
+  await expect(chip).toContainText('plano.txt')
+  await chatTab(p, /Vista previa/).click()
+  await p.setViewportSize({ width: 844, height: 390 }) // girado
+  await p.setViewportSize({ width: 1280, height: 800 })
+  await expect(composer(p)).toBeVisible()
+  await expect(composer(p)).toHaveValue('Un mensaje a medio escribir')
+  await expect(chip).toContainText('plano.txt')
+  await ctx.close()
+})
