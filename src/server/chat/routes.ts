@@ -96,7 +96,12 @@ export function createChatRoutes(deps: Pick<Deps, 'db' | 'engine' | 'keys' | 'se
     } catch (e) {
       if (e instanceof UnknownAttachmentError) return c.json({ error: 'unknown_attachment' }, 400)
       if (e instanceof UnsupportedAttachmentsError) {
-        const suggestedModels: ModelRef[] = (await listAllModels(deps))
+        // Sin la lista de modelos el 422 sigue siendo la respuesta útil, solo que sin sugerencias.
+        const models = await listAllModels(deps).catch((err: unknown) => {
+          console.warn(`[chat] no se pudo listar modelos para sugerir: ${err instanceof Error ? err.message : String(err)}`)
+          return []
+        })
+        const suggestedModels: ModelRef[] = models
           .filter((m) => !m.hidden && checkAttachments(e.kinds, m.caps).ok)
           .slice(0, MAX_SUGGESTED_MODELS)
           .map((m) => m.ref)

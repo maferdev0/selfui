@@ -619,7 +619,7 @@ export class Engine {
   private async compactIfNeeded(cdeps: CompactionDeps, ref: ModelRef, instructions: string, emit: (e: ChatEvent) => void): Promise<void> {
     const { contextWindow } = capabilitiesFor(ref, this.deps.settings.get('modelOverrides'))
     const summary = this.conversation.state().summary
-    const tokens = estimateTokens(pending(cdeps)) + textTokens(instructions) + (summary ? textTokens(summary) : 0)
+    const tokens = estimateTokens(pending(cdeps), (id) => this.attachments.get(id)) + textTokens(instructions) + (summary ? textTokens(summary) : 0)
     if (!needsCompaction(tokens, contextWindow)) return
     try {
       const before = this.conversation.state().summaryUptoSeq

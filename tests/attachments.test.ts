@@ -181,6 +181,27 @@ describe('POST/GET /api/attachments', () => {
     expect(deps.db.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toEqual({ n: 0 })
   })
 
+  it('un cliente que corta la subida a mitad → 400, sin guardar nada', async () => {
+    const head = Buffer.from('------x\r\nContent-Disposition: form-data; name="file"; filename="a.bin"\r\n\r\n' + 'a'.repeat(1000))
+    let sent = false
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        if (!sent) {
+          sent = true
+          controller.enqueue(new Uint8Array(head))
+        } else controller.error(new Error('aborted'))
+      },
+    })
+    const res = await app.request('/api/attachments', {
+      method: 'POST',
+      headers: { host: ADMIN, cookie, 'content-type': 'multipart/form-data; boundary=----x' },
+      body,
+      duplex: 'half',
+    } as RequestInit)
+    expect(res.status).toBe(400)
+    expect(deps.db.prepare('SELECT COUNT(*) AS n FROM attachments').get()).toEqual({ n: 0 })
+  })
+
   it('el límite es de 50 MB por archivo', async () => {
     expect(MAX_UPLOAD_BYTES).toBe(50 * 1024 * 1024)
     const ok = await upload(Buffer.alloc(MAX_UPLOAD_BYTES, 0x61), 'justo.txt')
@@ -318,6 +339,20 @@ describe('send con un tipo que el modelo no admite', () => {
     expect(await res.json()).toEqual({ error: 'unsupported_attachments', unsupported: ['video'], suggestedModels: ['fake:video'] })
     expect(deps.engine.messages.count()).toBe(0)
     expect(fake.calls).toHaveLength(0)
+  })
+})
+
+describe('send 422 cuando no se puede listar modelos', () => {
+  it('si listar los modelos falla, el 422 llega con la lista de sugerencias vacía (no 500)', async () => {
+    await setup()
+    const v = await uploadOk(mp4('isom'), 'clip.mp4')
+    vi.spyOn(deps.keys, 'list').mockImplementation(() => {
+      throw new Error('base caída')
+    })
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const res = await send({ text: 'Mirá', attachmentIds: [v.id] })
+    expect(res.status).toBe(422)
+    expect(await res.json()).toEqual({ error: 'unsupported_attachments', unsupported: ['video'], suggestedModels: [] })
   })
 })
 

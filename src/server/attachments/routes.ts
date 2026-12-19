@@ -9,23 +9,36 @@ const INLINE_KINDS = new Set(['image', 'pdf', 'audio', 'video'])
 
 const view = (a: Attachment) => ({ id: a.id, filename: a.filename, mime: a.mime, size: a.size, kind: a.kind })
 
-/** Lee el cuerpo contando bytes; null apenas pasa `limit` (no se guarda un cuerpo de más). */
+/** El cliente cortó la subida antes de terminar de mandar el cuerpo. */
+class AbortedUploadError extends Error {}
+
+/**
+ * Lee el cuerpo contando bytes; null apenas pasa `limit` (no se guarda un cuerpo de más). Un
+ * cuerpo que se corta a mitad lanza `AbortedUploadError`.
+ */
 async function readLimited(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Buffer | null> {
   if (!body) return Buffer.alloc(0)
   const reader = body.getReader()
-  const chunks: Uint8Array[] = []
+  let chunks: Uint8Array[] = []
   let size = 0
   for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    size += value.length
+    let step: ReadableStreamReadResult<Uint8Array>
+    try {
+      step = await reader.read()
+    } catch {
+      throw new AbortedUploadError()
+    }
+    if (step.done) break
+    size += step.value.length
     if (size > limit) {
       await reader.cancel().catch(() => {})
       return null
     }
-    chunks.push(value)
+    chunks.push(step.value)
   }
-  return Buffer.concat(chunks)
+  const whole = Buffer.concat(chunks, size)
+  chunks = [] // que los trozos no sigan vivos mientras se parsea el multipart
+  return whole
 }
 
 /** RFC 6266: nombre ASCII de respaldo más `filename*` en UTF-8. */
@@ -53,11 +66,19 @@ export function createAttachmentRoutes(deps: Pick<Deps, 'db' | 'engine'>): Hono<
     const limit = MAX_UPLOAD_BYTES + MULTIPART_OVERHEAD
     const declared = Number(c.req.header('content-length'))
     if (Number.isFinite(declared) && declared > limit) return c.json({ error: 'too_large', maxBytes: MAX_UPLOAD_BYTES }, 413)
-    const body = await readLimited(c.req.raw.body, limit)
+    let body: Buffer | null
+    try {
+      body = await readLimited(c.req.raw.body, limit)
+    } catch (e) {
+      if (e instanceof AbortedUploadError) return c.json({ error: 'subida interrumpida' }, 400)
+      throw e
+    }
     if (!body) return c.json({ error: 'too_large', maxBytes: MAX_UPLOAD_BYTES }, 413)
     let form: FormData
     try {
-      form = await new Response(new Uint8Array(body), { headers: { 'content-type': contentType } }).formData()
+      // Vista sobre el mismo buffer (sin copiarlo) con el tipo que espera `Response`.
+      const bytes = new Uint8Array(body.buffer as ArrayBuffer, body.byteOffset, body.length)
+      form = await new Response(bytes, { headers: { 'content-type': contentType } }).formData()
     } catch {
       return c.json({ error: 'multipart inválido' }, 400)
     }

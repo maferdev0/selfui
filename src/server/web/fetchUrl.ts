@@ -213,7 +213,8 @@ const systemResolve: Resolver = async (hostname) => {
 interface Target {
   url: URL
   hostname: string
-  address: string
+  /** Todas públicas, en el orden del DNS. */
+  addresses: string[]
   port: number
 }
 
@@ -240,7 +241,7 @@ async function vet(url: URL, resolve: Resolver, signal: AbortSignal): Promise<Ta
   if (addresses.length === 0) throw new BlockedUrlError(`${hostname} no resuelve a ninguna dirección`)
   const internal = addresses.find((a) => !isPublicAddress(a))
   if (internal !== undefined) throw new BlockedUrlError(`dirección interna: ${hostname} → ${internal}`)
-  return { url, hostname, address: addresses[0]!, port }
+  return { url, hostname, addresses, port }
 }
 
 /** Un salto: conecta a la IP aprobada (sin segunda resolución), con Host y SNI del nombre. */
@@ -266,6 +267,24 @@ function request(t: Target, dial: { address: string; port: number }, signal: Abo
     req.on('error', reject)
     req.end()
   })
+}
+
+/**
+ * Pide a la primera dirección aprobada; si no se puede conectar (o cae antes de responder), prueba
+ * la siguiente aprobada. Nunca se marca otra dirección que las que pasaron `vet`.
+ */
+async function connect(t: Target, opts: FetcherOptions, signal: AbortSignal): Promise<IncomingMessage> {
+  let lastError: unknown
+  for (const address of t.addresses) {
+    const vetted = { address, port: t.port }
+    try {
+      return await request(t, opts.testOnlyDial ? opts.testOnlyDial(vetted) : vetted, signal)
+    } catch (e) {
+      if (signal.aborted) throw e
+      lastError = e
+    }
+  }
+  throw lastError
 }
 
 const TEXTUAL = /^(text\/[\w.+-]+|application\/(json|xml|xhtml\+xml|[\w.-]+\+(json|xml)|javascript|ld\+json))$/
@@ -320,8 +339,7 @@ export function createUrlFetcher(opts: FetcherOptions): (url: string) => Promise
     try {
       for (let hop = 0; ; hop++) {
         const target = await vet(url, opts.resolve, signal)
-        const vetted = { address: target.address, port: target.port }
-        const res = await request(target, opts.testOnlyDial ? opts.testOnlyDial(vetted) : vetted, signal)
+        const res = await connect(target, opts, signal)
         const status = res.statusCode ?? 0
         if (status >= 300 && status < 400 && res.headers.location !== undefined) {
           res.destroy()

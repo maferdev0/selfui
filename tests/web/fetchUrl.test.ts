@@ -171,6 +171,33 @@ describe('fetchUrl contra un servidor local', () => {
     },
   )
 
+  it('si conectar a la primera dirección aprobada falla, prueba la siguiente (y solo aprobadas)', async () => {
+    const dead = createServer()
+    await new Promise<void>((resolve) => dead.listen(0, '127.0.0.1', resolve))
+    const deadPort = (dead.address() as AddressInfo).port
+    await new Promise((resolve) => dead.close(resolve)) // puerto cerrado: conexión rechazada
+    const dialed: string[] = []
+    const f = createUrlFetcher({
+      resolve: async () => ['93.184.216.1', PUBLIC_IP],
+      testOnlyDial: (vetted) => {
+        dialed.push(vetted.address)
+        return vetted.address === PUBLIC_IP ? { address: '127.0.0.1', port } : { address: '127.0.0.1', port: deadPort }
+      },
+    })
+    const r = await f('http://dos.test/json')
+    expect(r.text).toBe('{"a":1}')
+    expect(dialed).toEqual(['93.184.216.1', PUBLIC_IP])
+  })
+
+  it('si ninguna dirección aprobada responde, falla con el error de conexión', async () => {
+    const dead = createServer()
+    await new Promise<void>((resolve) => dead.listen(0, '127.0.0.1', resolve))
+    const deadPort = (dead.address() as AddressInfo).port
+    await new Promise((resolve) => dead.close(resolve))
+    const f = createUrlFetcher({ resolve: async () => ['93.184.216.1', PUBLIC_IP], testOnlyDial: () => ({ address: '127.0.0.1', port: deadPort }) })
+    await expect(f('http://dos.test/json')).rejects.toThrow(/ECONNREFUSED/)
+  })
+
   it('corta tras 5 redirecciones', async () => {
     await expect(fetcher()('http://publico.test/loop/0')).rejects.toThrow(/redirecci/)
   })

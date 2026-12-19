@@ -2,6 +2,7 @@ import { generateText, type FilePart, type LanguageModel, type ModelMessage, typ
 import type { Conversation } from './stages.js'
 import { toModelMessages, type AttachmentParts, type Message, type MessageStore, type Part } from './messages.js'
 import type { Locale } from './prompt.js'
+import { MAX_EMBED_TEXT_BYTES, type AttachmentKind } from '../attachments/store.js'
 
 /** Por encima de esta fracción de la ventana de contexto se compacta. */
 export const COMPACTION_THRESHOLD = 0.7
@@ -39,14 +40,25 @@ function partChars(p: Part): number {
   }
 }
 
-/** Estimación de lo que ocupan los mensajes en el contexto del modelo. */
-export function estimateTokens(messages: Message[]): number {
+/** Tipo y tamaño de un adjunto, para estimar cuánto ocupa; null si ya no existe. */
+export type AttachmentInfo = (id: string) => { kind: AttachmentKind; size: number } | null
+
+/**
+ * Estimación de lo que ocupan los mensajes en el contexto del modelo. Un adjunto de texto cuenta
+ * por lo que se incrusta (hasta 200 KB); cualquier otro, o uno que no se conoce, 1500 fijos.
+ */
+export function estimateTokens(messages: Message[], attachmentInfo?: AttachmentInfo): number {
   let chars = 0
   let images = 0
   for (const m of messages) {
     for (const p of m.parts) {
-      if (p.type === 'attachment') images++
-      else chars += partChars(p)
+      if (p.type !== 'attachment') {
+        chars += partChars(p)
+        continue
+      }
+      const info = attachmentInfo?.(p.id)
+      if (info?.kind === 'text') chars += Math.min(info.size, MAX_EMBED_TEXT_BYTES)
+      else images++
     }
   }
   return Math.ceil(chars / CHARS_PER_TOKEN) + images * TOKENS_PER_IMAGE

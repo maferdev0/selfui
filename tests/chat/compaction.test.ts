@@ -54,6 +54,15 @@ describe('estimateTokens / needsCompaction', () => {
     expect(estimateTokens([msg([{ type: 'text', text: 'x'.repeat(350) }, { type: 'attachment', id: 'i' }])])).toBe(1600)
     expect(estimateTokens([])).toBe(0)
   })
+  it('un adjunto de texto cuenta por lo que se incrusta (hasta 200 KB), no 1500 fijos', () => {
+    const msg = (parts: Part[]): Message => ({ id: 'a', seq: 1, role: 'user', parts, status: 'complete', nodeId: null, model: null, createdAt: 0, superseded: false })
+    const info = (id: string) =>
+      id === 'txt' ? { kind: 'text' as const, size: 35_000 } : id === 'enorme' ? { kind: 'text' as const, size: 10 * 1024 * 1024 } : id === 'img' ? { kind: 'image' as const, size: 9_000_000 } : null
+    expect(estimateTokens([msg([{ type: 'attachment', id: 'txt' }])], info)).toBe(10_000)
+    expect(estimateTokens([msg([{ type: 'attachment', id: 'enorme' }])], info)).toBe(Math.ceil((200 * 1024) / 3.5))
+    expect(estimateTokens([msg([{ type: 'attachment', id: 'img' }])], info)).toBe(1500)
+    expect(estimateTokens([msg([{ type: 'attachment', id: 'borrado' }])], info)).toBe(1500)
+  })
   it('umbral del 70 %', () => {
     expect(needsCompaction(699, 1000)).toBe(false)
     expect(needsCompaction(700, 1000)).toBe(false)
