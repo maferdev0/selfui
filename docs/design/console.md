@@ -246,7 +246,10 @@ sombras. Muestras a 2x en 390 × 844: `phone-chat-light.png`, `phone-chat-dark.p
 - **Chat angosto:** un `tablist` «Vista del chat» con Conversación (por defecto) y el panel de la
   etapa (Brief, Propuestas o Vista previa), con flechas, Inicio y Fin. El compositor queda siempre
   al pie de la conversación; el sello «En curso» se ve desde cualquiera de las dos pestañas. Buscar
-  se abre con su botón.
+  se abre con su botón. La boleta es un renglón: la etapa y un botón con el modelo actual
+  (`aria-expanded`) que despliega modelo, esfuerzo, búsqueda web y acciones; nada se desplaza a lo
+  ancho. En el teléfono cada barra arriba de la conversación mide lo que su control (sin relleno
+  vertical). La vista previa oculta guarda su último tamaño: volver a ella no la recarga.
 - **Versiones angosto:** primero el árbol; elegir una versión muestra su ficha con «← Árbol» para
   volver (el foco va al título y vuelve al renglón). Los diálogos caben en la pantalla
   (`max-height` en `dvh`) y desplazan su cuerpo, con el pie siempre visible.
@@ -254,7 +257,13 @@ sombras. Muestras a 2x en 390 × 844: `phone-chat-light.png`, `phone-chat-dark.p
   (`aria-expanded`, `aria-controls`), las seis secciones en dos columnas; Escape cierra y devuelve
   el foco.
 - **Libros de registro** (`ledger-stack`): en teléfono cada fila es un bloque con el rótulo de la
-  columna (`data-label`) en mono a la izquierda del valor.
+  columna (`data-label`) a la izquierda y todo lo de la celda a la derecha. Llevan roles explícitos
+  (`table`, `rowgroup`, `row`, `columnheader`, `rowheader`, `cell`): `display: block/grid` borra la
+  semántica de tabla en WebKit.
+- **Borrador con errores:** bajo la cabecera, en todas las pantallas, un aviso «Con errores» con
+  cuántos son, el primero en mono (dos renglones en el teléfono), por qué Publicar está apagado y
+  dónde arreglarlo («Ir al chat», «Ver en Versiones», que abre esa versión con su lista de errores).
+  Publicar apagado nunca se explica solo con un `title`: si ya está publicada, dice «Publicada».
 - **Tacto:** campos a 16 px en pantallas chicas o con dedo (iOS no hace zoom); acciones que en
   escritorio aparecen al pasar el mouse están siempre visibles sin hover.
 - **Viewport:** `width=device-width, initial-scale=1, viewport-fit=cover,
@@ -265,5 +274,9 @@ sombras. Muestras a 2x en 390 × 844: `phone-chat-light.png`, `phone-chat-dark.p
   el panel, se dibuja a su ancho real y se achica, con la escala anotada en mono
   («1280 px · a 49 %»). El mismo selector está en la vista grande de una propuesta.
 - **Prueba:** `tests/e2e/responsive.spec.ts` recorre cada pantalla a 320 × 640, 390 × 844,
-  768 × 1024 y 1280 × 800 con la auditoría de `tests/e2e/audit.ts` (scroll horizontal, elementos
-  fuera de pantalla, objetivos < 44 px con dedo, cosas solo con hover, campos < 16 px).
+  768 × 1024 y 1280 × 800 con la auditoría de `tests/e2e/audit.ts`: scroll horizontal de la página
+  y de las columnas principales (`.work-main`, `.chat-pane`, la transcripción, las dos columnas de
+  Versiones, el cuerpo de un diálogo), elementos fuera de pantalla que no estén dentro de un
+  desplazador horizontal pensado como tal (tabla, código, tira de índices, navegación, miniatura,
+  vista previa) o de un recorte a propósito, objetivos < 44 px con dedo, cosas solo con hover y
+  campos < 16 px. Una prueba ensancha un título a 900 px y confirma que la auditoría lo marca.

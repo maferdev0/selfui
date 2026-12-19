@@ -89,13 +89,30 @@ const SHOTS: Shot[] = [
       await p.getByRole('tree').locator('[role="treeitem"][aria-selected]').nth(1).click()
     },
   },
+  {
+    name: 'chat-model',
+    path: '/',
+    before: async (p) => {
+      const toggle = p.locator('.ticket-more-toggle')
+      if (await toggle.isVisible()) await toggle.click()
+    },
+  },
   { name: 'versions-prune', path: '/versions', before: (p) => p.getByRole('button', { name: 'Compactar historial' }).click() },
   { name: 'publish', path: '/', before: (p) => p.getByRole('button', { name: 'Publicar', exact: true }).click() },
-  { name: 'content', path: '/content', before: (p) => p.getByRole('button', { name: /Editar galpon-la-paz/ }).click() },
+  {
+    name: 'content',
+    path: '/content',
+    // La primera entrada abierta y la hoja arriba de todo: el título de la colección y el formulario a la vista.
+    before: async (p) => {
+      await p.getByRole('button', { name: /Editar casa-patio/ }).click()
+      await p.locator('.work-main').evaluate((el) => el.scrollTo(0, 0))
+    },
+  },
   { name: 'content-table', path: '/content' },
   { name: 'submissions', path: '/submissions' },
   { name: 'files', path: '/files', before: (p) => p.getByRole('navigation', { name: 'Archivos' }).getByRole('button', { name: /index\.html/ }).click() },
   { name: 'settings', path: '/settings' },
+  { name: 'settings-models', path: '/settings', before: (p) => p.locator('table.ledger-stack').nth(1).scrollIntoViewIfNeeded() },
 ]
 /** Las cinco del documento de diseño, a 390×844. */
 const DOCS = ['chat', 'chat-preview', 'versions', 'content', 'settings']
@@ -164,7 +181,18 @@ try {
   const docs = SHOTS.filter((s) => DOCS.includes(s.name))
   await shoot(browser, storage, phone, docs, 'docs/design', 2, 'light', 'phone-')
   await shoot(browser, storage, phone, docs.filter((s) => s.name === 'chat'), 'docs/design', 2, 'dark', 'phone-')
-  if (allAt) for (const size of SIZES) await shoot(browser, storage, size, SHOTS, allAt, 1, 'light', '')
+  if (allAt) {
+    for (const size of SIZES) await shoot(browser, storage, size, SHOTS, allAt, 1, 'light', '')
+    // Al final (rompe el borrador): una página sin meta viewport y el aviso en la cabecera.
+    await script(p, [{ tool: 'write_file', input: { path: 'index.html', content: '<!doctype html><html lang="es"><head><meta charset="utf-8"><title>Viejo</title></head><body><h1>Viejo</h1></body></html>' } }, { text: 'Cambié la portada.' }])
+    await ok(p, 'POST', '/api/chat/send', { text: 'Cambiá la portada', attachmentIds: [] })
+    await new Promise((r) => setTimeout(r, 1500))
+    const broken: Shot[] = [
+      { name: 'draft-errors-content', path: '/content' },
+      { name: 'draft-errors-chat', path: '/' },
+    ]
+    for (const size of SIZES) await shoot(browser, storage, size, broken, allAt, 1, 'light', '')
+  }
 } finally {
   await browser.close()
   await teardown()
