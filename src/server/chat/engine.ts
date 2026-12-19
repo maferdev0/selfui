@@ -373,6 +373,8 @@ export class Engine {
       let rolledBack = false
       if (spec.rollbackFromSeq !== undefined) {
         const replaced = this.messages.supersedeFrom(spec.rollbackFromSeq)
+        // Un resumen que incluye mensajes reemplazados ya no es válido: se reenvía el historial vigente y se recompacta si hace falta.
+        if (spec.rollbackFromSeq <= state.summaryUptoSeq) this.conversation.clearSummary()
         // Una nota de sistema con nodo es la de "Usar esta": la etapa y el manual no se pueden deshacer.
         if (replaced.some((m) => m.role === 'system' && m.nodeId !== null)) {
           throw new ConflictError('invalid_target', 'ese mensaje es anterior a la propuesta elegida; no se puede volver antes de ella')
@@ -434,14 +436,14 @@ export class Engine {
       staging = new Staging(store, base)
       const state = this.conversation.state()
       const instructions = buildSystemPrompt({
-          stage,
-          brief: state.brief,
-          briefConfirmed: state.briefConfirmed,
-          styleGuide: state.styleGuide,
-          fileList: staging.list(),
-          draftId: base?.id ?? null,
-          locale: this.locale,
-          proposals: stage === 'proposals' ? this.proposals.list().filter((p) => p.errors.length === 0).map((p) => ({ round: p.round, title: p.title, axes: p.axes })) : undefined,
+        stage,
+        brief: state.brief,
+        briefConfirmed: state.briefConfirmed,
+        styleGuide: state.styleGuide,
+        fileList: staging.list(),
+        draftId: base?.id ?? null,
+        locale: this.locale,
+        proposals: stage === 'proposals' ? this.proposals.list().filter((p) => p.errors.length === 0).map((p) => ({ round: p.round, title: p.title, axes: p.axes })) : undefined,
       })
       const cdeps = this.compactionDeps(model, turn.messageId, signal)
       await this.compactIfNeeded(cdeps, model.ref, instructions, emit)

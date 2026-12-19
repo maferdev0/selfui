@@ -260,3 +260,44 @@ describe('POST /api/chat/compact', () => {
     expect(engine().conversation.state().summary).toBeNull()
   })
 })
+
+describe('reemplazo de historial resumido', () => {
+  /** 15 pares compactados: resumen hasta el seq 18; luego un turno más (seq 31-32). */
+  async function compacted() {
+    seed(15)
+    fake.script([{ text: 'RESUMEN VIEJO' }])
+    await compact(cdeps())
+    expect(engine().conversation.state().summaryUptoSeq).toBe(18)
+  }
+  const lastCall = () => promptJson(fake.calls.length - 1)
+
+  it('editar un mensaje dentro del tramo resumido descarta el resumen', async () => {
+    await compacted()
+    const target = engine().messages.active().find((m) => m.seq === 9)!
+    fake.script([{ text: 'ok' }])
+    await collect(engine().editAndResend(target.id, 'texto editado'))
+    expect(engine().conversation.state()).toMatchObject({ summary: null, summaryUptoSeq: 0 })
+    expect(lastCall()).not.toContain('RESUMEN VIEJO')
+    expect(lastCall()).toContain('pregunta 1 ')
+    expect(lastCall()).toContain('texto editado')
+  })
+
+  it('regenerar una respuesta dentro del tramo resumido descarta el resumen', async () => {
+    await compacted()
+    const target = engine().messages.active().find((m) => m.seq === 10)!
+    fake.script([{ text: 'otra' }])
+    await collect(engine().regenerate(target.id))
+    expect(engine().conversation.state().summary).toBeNull()
+    expect(lastCall()).not.toContain('RESUMEN VIEJO')
+    expect(lastCall()).toContain('pregunta 5 ')
+  })
+
+  it('un reemplazo posterior al corte deja el resumen intacto', async () => {
+    await compacted()
+    const target = engine().messages.active().find((m) => m.seq === 30)!
+    fake.script([{ text: 'otra' }])
+    await collect(engine().regenerate(target.id))
+    expect(engine().conversation.state()).toMatchObject({ summary: 'RESUMEN VIEJO', summaryUptoSeq: 18 })
+    expect(lastCall()).toContain('RESUMEN VIEJO')
+  })
+})

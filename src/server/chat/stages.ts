@@ -102,6 +102,10 @@ export class Conversation {
     this.db.prepare('UPDATE conversation SET summary = ?, summary_upto_seq = ? WHERE id = 1').run(summary, uptoSeq)
   }
 
+  clearSummary(): void {
+    this.db.prepare('UPDATE conversation SET summary = NULL, summary_upto_seq = 0 WHERE id = 1').run()
+  }
+
   setStage(stage: Stage): void {
     this.db.prepare('UPDATE conversation SET stage = ? WHERE id = 1').run(stage)
   }
