@@ -41,7 +41,7 @@ export class ProviderKeys {
   }
 }
 
-const putBody = z.object({ apiKey: z.string().trim().min(1).max(512) })
+const putBody = z.object({ apiKey: z.string().trim().min(8).max(512) })
 
 export function createProviderRoutes(deps: Pick<Deps, 'db' | 'keys'>): Hono<AuthEnv> {
   const routes = new Hono<AuthEnv>()

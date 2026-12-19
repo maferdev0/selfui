@@ -25,6 +25,14 @@ describe('cifrado', () => {
     expect(() => decrypt(key, `${iv}.${tag}.${flipped.toString('base64url')}`)).toThrow()
     expect(() => decrypt(key, 'basura')).toThrow()
   })
+  it('tag alterado o truncado lanza', () => {
+    const [iv, tag, ct] = encrypt(key, 'sk-secreto').split('.')
+    const flipped = Buffer.from(tag!, 'base64url')
+    flipped[0] = flipped[0]! ^ 1
+    expect(() => decrypt(key, `${iv}.${flipped.toString('base64url')}.${ct}`)).toThrow()
+    const short = Buffer.from(tag!, 'base64url').subarray(0, 4).toString('base64url')
+    expect(() => decrypt(key, `${iv}.${short}.${ct}`)).toThrow()
+  })
   it('otra clave lanza', () => {
     expect(() => decrypt(Buffer.alloc(32, 8), encrypt(key, 'x'))).toThrow()
   })

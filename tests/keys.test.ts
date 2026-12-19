@@ -74,6 +74,8 @@ describe('rutas /api/providers', () => {
   it('apiKey inválida → 400', async () => {
     expect((await call('PUT', '/api/providers/openai', { apiKey: '' }, { cookie })).status).toBe(400)
     expect((await call('PUT', '/api/providers/openai', {}, { cookie })).status).toBe(400)
+    expect((await call('PUT', '/api/providers/openai', { apiKey: '1234567' }, { cookie })).status).toBe(400)
+    expect((await call('PUT', '/api/providers/openai', { apiKey: '12345678' }, { cookie })).status).toBe(200)
   })
   it('no existen en el host público', async () => {
     expect((await app.request('/api/providers', { headers: { host: 'mafer.dev', cookie } })).status).toBe(404)
