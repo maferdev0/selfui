@@ -102,6 +102,12 @@ describe('sesiones', () => {
     const cookie = await loginAs(prodApp, prod)
     expect(cookie).toMatch(/^selfui_session=/)
     const t = ensureInstallToken(deps.db)!
+    const prodRes = await prodApp.request('/api/auth/login', {
+      method: 'POST',
+      headers: { host: ADMIN, 'content-type': 'application/json' },
+      body: JSON.stringify({ username: 'tester', password: 'una-clave-larga-123' }),
+    })
+    expect(prodRes.headers.get('set-cookie')).toMatch(/Secure/i)
     const dev = await post('/api/auth/install', { token: t, username: 'a', password: 'una-clave-larga' })
     expect(dev.headers.get('set-cookie')).not.toMatch(/Secure/i)
   })
@@ -135,5 +141,41 @@ describe('RateLimiter', () => {
     expect([rl.hit('a'), rl.hit('a'), rl.hit('a')]).toEqual([true, true, false])
     t = 1001
     expect(rl.hit('a')).toBe(true)
+  })
+  it('reset(key) libera la clave', () => {
+    const rl = new RateLimiter(1, 1000, () => 0)
+    expect([rl.hit('a'), rl.hit('a')]).toEqual([true, false])
+    rl.reset('a')
+    expect(rl.hit('a')).toBe(true)
+  })
+  it('limita el mapa a 10.000 claves descartando las más viejas', () => {
+    let t = 0
+    const rl = new RateLimiter(1, 10 * 60_000, () => t)
+    for (let i = 0; i < 10_050; i++) rl.hit(`k${i}`)
+    expect(rl.size).toBe(10_000)
+    expect(rl.hit('k0')).toBe(true) // k0 fue descartada
+    expect(rl.hit('k10049')).toBe(false) // la más nueva sigue limitada
+  })
+  it('barre vencidas como máximo una vez por minuto', () => {
+    let t = 0
+    const rl = new RateLimiter(1, 1000, () => t)
+    for (let i = 0; i < 100; i++) rl.hit(`k${i}`)
+    t = 5000 // todas vencidas, pero el último barrido fue hace < 1 min
+    rl.hit('nueva')
+    expect(rl.size).toBe(101)
+    t = 61_000
+    rl.hit('otra')
+    expect(rl.size).toBe(1)
+  })
+})
+
+describe('el login exitoso reinicia el límite de la IP', () => {
+  it('login correcto después de fallos devuelve el cupo completo', async () => {
+    await loginAs(app, deps)
+    const bad = { username: 'tester', password: 'mala' }
+    for (let i = 0; i < 4; i++) expect((await post('/api/auth/login', bad)).status).toBe(401)
+    expect((await post('/api/auth/login', { username: 'tester', password: 'una-clave-larga-123' })).status).toBe(200)
+    for (let i = 0; i < 5; i++) expect((await post('/api/auth/login', bad)).status).toBe(401)
+    expect((await post('/api/auth/login', bad)).status).toBe(429)
   })
 })
