@@ -19,6 +19,7 @@
     "vitest.config.ts"
   ],
   "exclude": [
-    "tests/e2e/**"
+    "tests/e2e/**",
+    "tests/web/sse.test.ts"
   ]
 }

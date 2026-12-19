@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
 import { api, type AuthState, type SettingsView } from './api'
 import { I18nProvider, useT, type Locale } from './i18n'
 import { Install } from './routes/Install'
@@ -6,7 +6,10 @@ import { Login } from './routes/Login'
 import { Setup } from './routes/Setup'
 import { Button } from './ui/Button'
 import { Notice } from './ui/Notice'
-import { ScreenHead, Sheet } from './ui/Sheet'
+import { Sheet } from './ui/Sheet'
+
+/** El chat (con Markdown y resaltado de código) se baja aparte: instalar y entrar no lo necesitan. */
+const Chat = lazy(() => import('./routes/Chat').then((m) => ({ default: m.Chat })))
 
 /** Qué pantalla toca según `/api/auth/state` y, con sesión, si ya se eligió modelo. */
 type Screen = { kind: 'loading' } | { kind: 'offline' } | { kind: 'install' } | { kind: 'login' } | { kind: 'setup' } | { kind: 'ready'; settings: SettingsView }
@@ -41,7 +44,11 @@ export function App() {
       {screen.kind === 'install' ? <Install onDone={done} /> : null}
       {screen.kind === 'login' ? <Login onDone={done} /> : null}
       {screen.kind === 'setup' ? <Setup onDone={done} /> : null}
-      {screen.kind === 'ready' ? <Ready settings={screen.settings} onLogout={done} /> : null}
+      {screen.kind === 'ready' ? (
+        <Suspense fallback={<Loading />}>
+          <Chat settings={screen.settings} onLogout={done} />
+        </Suspense>
+      ) : null}
     </I18nProvider>
   )
 }
@@ -69,28 +76,6 @@ function Offline({ onRetry }: { onRetry: () => void }) {
           </Button>
         </div>
       </div>
-    </Sheet>
-  )
-}
-
-/** Lugar de la conversación (la arma la tarea del chat); por ahora confirma la instalación. */
-function Ready({ settings, onLogout }: { settings: SettingsView; onLogout: () => void }) {
-  const t = useT()
-  const logout = async () => {
-    await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
-    onLogout()
-  }
-  return (
-    <Sheet
-      masthead={
-        <Button variant="quiet" onClick={() => void logout()}>
-          {t('ready.logout')}
-        </Button>
-      }
-      gutter={<p className="meta">{settings.siteName}</p>}
-      notes={<p className="note meta">{settings.currentModel}</p>}
-    >
-      <ScreenHead kicker={t('ready.kicker')} title={t('ready.title')} lead={t('ready.lead')} />
     </Sheet>
   )
 }

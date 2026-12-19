@@ -116,10 +116,35 @@ temas; etiqueta en cada campo; el estado nunca depende solo del color; todo oper
 - Idioma: el elegido en el navegador (`selfui.locale`); si no hay, `settings.locale`, que llega
   con `/api/auth/state` antes de entrar.
 
+## Chat (Tarea 15)
+
+Muestras a 2x en claro y oscuro: `chat-brief-*.png`, `chat-brief-card-*.png`, `chat-proposals-*.png`,
+`chat-build-*.png` (se regeneran con `npx tsx scripts/chat-screenshots.ts`, conversación guionada
+en el proveedor simulado).
+
+- **Hoja de altura fija**: cabecera, **boleta de trabajo** (etapa 01–03 con el filete de acento
+  bajo la actual, modelo, esfuerzo, búsqueda web, compactar, "nuevas propuestas" en desarrollo y
+  el lugar `HeaderActions` para deshacer/rehacer/publicar), mesa y pie de imprenta.
+- **Mesa en dos**: la conversación (con la retícula visible) y, tras un separador de tinta que se
+  arrastra o se mueve con flechas, el panel de la etapa sobre papel hundido: la ficha del brief,
+  la hoja de contactos de propuestas o la vista previa del borrador.
+- **Transcripción**, no burbujas: cada turno lleva al margen, en mono, su número (`004`), el
+  hablante en versalitas, la hora y el modelo; el texto va en la columna. Lo que escribe la persona
+  lleva un filete grueso a la izquierda. Las notas del sistema son anotaciones plegadas.
+- **Herramientas como renglones de libro de registro**: ✓/…/✕, nombre en mono, lo esencial de la
+  entrada y el estado en versalitas; se despliegan (`<details>`) para ver entrada y resultado.
+- **Brief para confirmar**: una prueba sobre papel claro con marcas de corte por fuera, los campos
+  como tabla de ficha y "Está bien" / "Corregir".
+- **Propuestas como hoja de contactos**: cuadros con la página real reducida a escala (cada iframe
+  con su token y `sandbox`), número de cuadro (`01A`) en tinta, razón, los cuatro ejes en mono y
+  "Usar esta". Por rondas, la más nueva arriba.
+- **Código**: resaltado solo con tinta (peso, cursiva, subrayado fino), nunca colores; el botón
+  de copiar vive en una franja propia del bloque.
+- **Errores** siempre en la página: avisos con filete de acento junto al compositor, con la acción
+  que corresponde (seguir el turno, elegir modelo, cambiar a un modelo sugerido, reintentar).
+
 ## Para las pantallas siguientes
 
-- Chat: la conversación ocupa la columna principal; la vista previa reemplaza a las notas al
-  margen. Mensajes separados por filetes, no burbujas; metadatos (modelo, hora) en mono.
 - Versiones: el tronco es un filete grueso de tinta, las ramas filetes finos; nodos como sellos;
   el publicado lleva el sello lleno de acento.
 - Contenido, envíos, archivos: tablas como la de proveedores.

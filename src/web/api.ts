@@ -55,6 +55,7 @@ export interface SettingsView {
   siteName: string
   locale: 'es' | 'en'
   currentModel: string | null
+  webSearch: boolean
 }
 export interface ProviderStatus {
   id: 'anthropic' | 'openai' | 'google'
@@ -65,9 +66,20 @@ export interface ModelEntry {
   ref: string
   label: string
   hidden: boolean
+  caps: Capabilities
 }
+export interface Capabilities {
+  effort: boolean
+  image: boolean
+  pdf: boolean
+  audio: boolean
+  video: boolean
+  webSearch: boolean
+  contextWindow: number
+}
+export type Effort = 'low' | 'medium' | 'high'
 export interface ModelList {
   models: ModelEntry[]
   current: string | null
-  effort: 'low' | 'medium' | 'high'
+  effort: Effort
 }

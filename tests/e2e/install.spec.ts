@@ -44,8 +44,14 @@ test('la puesta en marcha se completa con el proveedor simulado', async () => {
   await expect(select).toBeEnabled()
   await select.selectOption({ label: 'Modelo simulado' })
   await page.getByLabel(/nombre del sitio/i).fill('Taller de prueba')
+  // Al terminar se abre el chat y el asistente habla primero: el simulado necesita su guion.
+  const scripted = await page.evaluate(async () =>
+    (await fetch('/api/_test/fake-script', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ steps: [{ text: 'Hola, empecemos por el brief.' }] }) })).status,
+  )
+  expect(scripted).toBe(200)
   await page.getByRole('button', { name: /terminar/i }).click()
-  await expect(page.getByRole('heading', { name: /instalación está completa/i })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 1, name: 'Taller de prueba' })).toBeVisible()
+  await expect(page.getByRole('log', { name: /conversación/i })).toContainText('empecemos por el brief')
 })
 
 test('salir y volver a entrar', async () => {
@@ -58,18 +64,18 @@ test('salir y volver a entrar', async () => {
   await expect(page.getByRole('alert')).toContainText(/incorrectos/i)
   await page.getByLabel(/contraseña/i).fill('una-clave-larga')
   await page.getByRole('button', { name: /^entrar/i }).click()
-  await expect(page.getByRole('heading', { name: /instalación está completa/i })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Mensaje' })).toBeVisible()
 })
 
 test('tema e idioma se eligen y se recuerdan', async () => {
   await page.goto(`${ADMIN}/`)
   await page.getByRole('radio', { name: 'Oscuro' }).check()
   await page.getByRole('radio', { name: 'EN' }).check()
-  await expect(page.getByRole('heading', { name: /installation is complete/i })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-  await expect(page.getByRole('heading', { name: /installation is complete/i })).toBeVisible()
+  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
 })
 
 test('la consola sale con CSP estricta y sin errores de consola', async () => {

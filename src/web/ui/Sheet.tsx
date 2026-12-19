@@ -39,7 +39,7 @@ export function Sheet({ gutter, notes, masthead, children }: { gutter?: ReactNod
   )
 }
 
-function Slug() {
+export function Slug() {
   const t = useT()
   const [theme, setTheme] = useTheme()
   const [locale, setLocale] = useLocale()

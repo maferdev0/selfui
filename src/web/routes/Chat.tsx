@@ -1,0 +1,358 @@
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { api, type SettingsView } from '../api'
+import { useT } from '../i18n'
+import { Button } from '../ui/Button'
+import { RegMark } from '../ui/icons'
+import { Slug } from '../ui/Sheet'
+import { BriefCard, BriefSheet, StageIndex } from '../chat/BriefCard'
+import { Composer, useUploads, type ComposerHandle } from '../chat/Composer'
+import { HeaderActions } from '../chat/HeaderActions'
+import { MessageList } from '../chat/MessageList'
+import { ModelPicker, useModels, type Models } from '../chat/ModelPicker'
+import { PreviewPane } from '../chat/PreviewPane'
+import { ProposalGallery } from '../chat/ProposalGallery'
+import { pendingBrief, stageOf, useChat, type ChatProblem, type UseChat } from '../chat/useChat'
+
+const WIDTH_KEY = 'selfui.chatWidth'
+const WIDTH_MIN = 28
+const WIDTH_MAX = 72
+const WIDTH_DEFAULT = 46
+
+/** Ancho de la conversación en % de la mesa; se recuerda en este navegador. */
+function usePaneWidth(): [number, (w: number) => void] {
+  const [width, setWidth] = useState(() => {
+    const v = Number(localStorage.getItem(WIDTH_KEY))
+    return Number.isFinite(v) && v >= WIDTH_MIN && v <= WIDTH_MAX ? v : WIDTH_DEFAULT
+  })
+  const set = useCallback((w: number) => {
+    const clamped = Math.round(Math.min(WIDTH_MAX, Math.max(WIDTH_MIN, w)))
+    setWidth(clamped)
+    try {
+      localStorage.setItem(WIDTH_KEY, String(clamped))
+    } catch {
+      // sin almacenamiento: vale para esta pestaña
+    }
+  }, [])
+  return [width, set]
+}
+
+/**
+ * La pantalla de todos los días: la conversación a la izquierda (transcripción y compositor) y,
+ * a la derecha, lo que corresponde a la etapa: la ficha del brief, la galería de propuestas o la
+ * vista previa del borrador.
+ */
+export function Chat({ settings, onLogout }: { settings: SettingsView; onLogout: () => void }) {
+  const t = useT()
+  const chat = useChat()
+  const models = useModels()
+  const uploads = useUploads()
+  const composer = useRef<ComposerHandle>(null)
+  const modelSelect = useRef<HTMLSelectElement>(null)
+  const desk = useRef<HTMLDivElement>(null)
+  const [query, setQuery] = useState('')
+  const [dragging, setDragging] = useState(false)
+  const [resizing, setResizing] = useState(false)
+  const [compactStatus, setCompactStatus] = useState<'idle' | 'busy' | 'done'>('idle')
+  const [width, setWidth] = usePaneWidth()
+  const stage = stageOf(chat.state)
+  const brief = pendingBrief(chat.state)
+
+  const logout = async () => {
+    await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
+    onLogout()
+  }
+
+  const send = useCallback(async (text: string, ids: string[]) => {
+    const ok = await chat.send(text, ids)
+    composer.current?.focus()
+    return ok
+  }, [chat])
+
+  const regenerate = useCallback((id: string) => void chat.regenerate(id), [chat])
+
+  const compact = async () => {
+    setCompactStatus('busy')
+    const ok = await chat.compact()
+    setCompactStatus(ok ? 'done' : 'idle')
+  }
+  useEffect(() => {
+    if (compactStatus !== 'done') return
+    const timer = setTimeout(() => setCompactStatus('idle'), 4000)
+    return () => clearTimeout(timer)
+  }, [compactStatus])
+
+  // Soltar archivos en cualquier lugar de la columna de la conversación.
+  const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes('Files')
+  const onDragOver = (e: DragEvent) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    e.dataTransfer.dropEffect = 'copy'
+    setDragging(true)
+  }
+  const onDragLeave = (e: DragEvent) => {
+    if (!(e.relatedTarget instanceof Node) || !e.currentTarget.contains(e.relatedTarget)) setDragging(false)
+  }
+  const onDrop = (e: DragEvent) => {
+    if (!hasFiles(e)) return
+    e.preventDefault()
+    setDragging(false)
+    uploads.add([...e.dataTransfer.files])
+    composer.current?.focus()
+  }
+
+  // Separador entre conversación y panel: arrastre con el puntero o flechas del teclado.
+  const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId)
+    setResizing(true)
+  }
+  const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
+    const box = desk.current?.getBoundingClientRect()
+    if (!resizing || !box) return
+    setWidth(((e.clientX - box.left) / box.width) * 100)
+  }
+  const onSeparatorKey = (e: KeyboardEvent<HTMLDivElement>) => {
+    const step = e.shiftKey ? 10 : 2
+    if (e.key === 'ArrowLeft') setWidth(width - step)
+    else if (e.key === 'ArrowRight') setWidth(width + step)
+    else if (e.key === 'Home') setWidth(WIDTH_MIN)
+    else if (e.key === 'End') setWidth(WIDTH_MAX)
+    else return
+    e.preventDefault()
+  }
+
+  return (
+    <div className="chat-shell">
+      <header className="masthead">
+        <span className="wordmark">
+          <RegMark />
+          {t('app.name')}
+        </span>
+        <span className="masthead-meta">
+          {t('app.console')} · {location.host}
+        </span>
+        <h1 className="chat-site">{settings.siteName || t('chat.title')}</h1>
+        <span className="slug-spacer" />
+        <HeaderActions state={chat.state} running={chat.running} />
+        <Button variant="quiet" onClick={() => void logout()}>
+          {t('chat.logout')}
+        </Button>
+      </header>
+      <div className="ticket">
+        <StageIndex stage={stage} compact />
+        <span className="slug-spacer" />
+        <ModelPicker ref={modelSelect} models={models} disabled={chat.running} />
+        <span className="ticket-actions">
+          {compactStatus === 'done' ? (
+            <span className="meta" role="status">
+              {t('chat.header.compacted')}
+            </span>
+          ) : null}
+          <Button variant="quiet" onClick={() => void compact()} disabled={chat.running} busy={compactStatus === 'busy'}>
+            {compactStatus === 'busy' ? t('chat.header.compacting') : t('chat.header.compact')}
+          </Button>
+          {stage === 'build' ? (
+            <Button variant="secondary" size="sm" onClick={() => void chat.redesign()} disabled={chat.running}>
+              {t('chat.header.redesign')}
+            </Button>
+          ) : null}
+        </span>
+      </div>
+      <div ref={desk} className="chat-desk" data-resizing={resizing || undefined} style={{ ['--chat-w' as string]: `${width}%` }}>
+        <section
+          className="chat-column"
+          aria-label={t('chat.column')}
+          data-dragging={dragging || undefined}
+          onDragEnter={onDragOver}
+          onDragOver={onDragOver}
+          onDragLeave={onDragLeave}
+          onDrop={onDrop}
+        >
+          <div className="chat-search">
+            <label className="sr-only" htmlFor="chat-search">
+              {t('chat.search')}
+            </label>
+            <input id="chat-search" className="input chat-search-input" type="search" placeholder={t('chat.search.placeholder')} value={query} onChange={(e) => setQuery(e.target.value)} />
+          </div>
+          {chat.loaded ? (
+            <MessageList
+              messages={chat.messages}
+              liveId={chat.liveId}
+              nodes={chat.nodes}
+              compactedUpto={chat.compactedUpto}
+              hasMore={chat.hasMore}
+              loadingOlder={chat.loadingOlder}
+              canAct={!chat.running}
+              query={query}
+              onLoadOlder={() => void chat.loadOlder()}
+              onRegenerate={regenerate}
+              onEdit={chat.edit}
+              footer={
+                brief ? (
+                  <BriefCard
+                    brief={brief}
+                    busy={chat.running}
+                    onConfirm={() => void chat.confirmBrief(t('brief.ok.reply')).then(() => composer.current?.focus())}
+                    onCorrect={() => composer.current?.prefill(t('brief.fix.prefix'))}
+                  />
+                ) : null
+              }
+            />
+          ) : (
+            <p className="meta transcript" role="status">
+              {t('chat.loading')}
+            </p>
+          )}
+          {chat.reconnecting ? (
+            <p className="chat-reconnecting meta" role="status">
+              {t('chat.reconnecting')}
+            </p>
+          ) : null}
+          {chat.problem ? <ProblemNotice problem={chat.problem} chat={chat} models={models} onPickModel={() => modelSelect.current?.focus()} /> : null}
+          <Composer
+            ref={composer}
+            running={chat.running}
+            uploads={uploads}
+            caps={models.caps}
+            models={models.list}
+            currentModel={models.current}
+            labelOf={models.labelOf}
+            onSwitchModel={(ref) => void models.setModel(ref)}
+            onSend={send}
+            onStop={() => void chat.stop()}
+          />
+          {dragging ? (
+            <div className="drop-overlay" aria-hidden="true">
+              <span>{t('chat.drop')}</span>
+            </div>
+          ) : null}
+        </section>
+        <div
+          className="chat-separator"
+          role="separator"
+          aria-orientation="vertical"
+          aria-label={t('preview.resize')}
+          aria-valuemin={WIDTH_MIN}
+          aria-valuemax={WIDTH_MAX}
+          aria-valuenow={width}
+          tabIndex={0}
+          onPointerDown={onPointerDown}
+          onPointerMove={onPointerMove}
+          onPointerUp={() => setResizing(false)}
+          onPointerCancel={() => setResizing(false)}
+          onKeyDown={onSeparatorKey}
+        />
+        <div className="chat-pane">
+          {stage === 'brief' ? <BriefSheet brief={chat.state?.brief ?? null} confirmed={chat.state?.briefConfirmed ?? false} stage={stage} /> : null}
+          {stage === 'proposals' ? (
+            <ProposalGallery
+              rounds={chat.rounds}
+              running={chat.running}
+              onUse={(id) => void chat.useProposal(id)}
+              onMore={chat.moreProposals}
+              onDiscard={(id) => void chat.discardProposal(id)}
+            />
+          ) : null}
+          {stage === 'build' ? <PreviewPane draft={chat.state?.draft ?? null} reloadKey={chat.nodeTick} /> : null}
+        </div>
+      </div>
+      <Slug />
+    </div>
+  )
+}
+
+/** Avisos del chat con lo que se puede hacer en cada caso. */
+function ProblemNotice({ problem, chat, models, onPickModel }: { problem: ChatProblem; chat: UseChat; models: Models; onPickModel: () => void }) {
+  const t = useT()
+  const known = ['image', 'pdf', 'audio', 'video', 'text', 'other'] as const
+  const kinds = (list: string[]) => list.map((k) => ((known as readonly string[]).includes(k) ? t(`kind.${k as (typeof known)[number]}`) : k)).join(', ')
+  let body: ReactNode
+  switch (problem.kind) {
+    case 'busy':
+      body = (
+        <>
+          <p>{t('problem.busy')}</p>
+          <Button size="sm" variant="secondary" onClick={() => void chat.attach()}>
+            {t('problem.busy.attach')}
+          </Button>
+        </>
+      )
+      break
+    case 'no_model':
+      body = (
+        <>
+          <p>{t('problem.noModel')}</p>
+          <Button size="sm" variant="secondary" onClick={onPickModel}>
+            {t('problem.noModel.pick')}
+          </Button>
+        </>
+      )
+      break
+    case 'unsupported':
+      body = (
+        <>
+          <p>{t('problem.unsupported', { kinds: kinds(problem.unsupported) })}</p>
+          {problem.suggestedModels.length > 0 ? (
+            <p className="flex flex-wrap items-center gap-3">
+              <span className="meta">{t('composer.suggested')}</span>
+              {problem.suggestedModels.map((ref) => (
+                <Button
+                  key={ref}
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void models.setModel(ref).then((ok) => ok && chat.dismissProblem())}
+                >
+                  {t('composer.useModel', { model: models.labelOf(ref) })}
+                </Button>
+              ))}
+            </p>
+          ) : (
+            <p className="meta">{t('composer.noSuggested')}</p>
+          )}
+        </>
+      )
+      break
+    case 'turn':
+      body = (
+        <>
+          <p>
+            {problem.code === 'branch_limit' ? t('problem.branchLimit') : problem.code === 'fork_depth' ? t('problem.forkDepth') : t('problem.turn')}
+          </p>
+          <p className="problem-verbatim">{problem.message}</p>
+          {problem.messageId && problem.code !== 'branch_limit' && problem.code !== 'fork_depth' ? (
+            <Button size="sm" variant="secondary" onClick={() => void chat.regenerate(problem.messageId!)}>
+              {t('problem.retry')}
+            </Button>
+          ) : null}
+        </>
+      )
+      break
+    case 'conflict':
+      body = <p>{problem.code === 'branch_limit' ? t('problem.branchLimit') : problem.code === 'fork_depth' ? t('problem.forkDepth') : t('problem.conflict', { code: problem.code })}</p>
+      break
+    case 'compaction_failed':
+      body = <p>{t('problem.compactionFailed')}</p>
+      break
+    case 'offline':
+      body = <p>{t('problem.offline')}</p>
+      break
+    case 'reconnect_failed':
+      body = (
+        <>
+          <p>{t('problem.reconnectFailed')}</p>
+          <Button size="sm" variant="secondary" onClick={() => void chat.attach()}>
+            {t('problem.reconnect')}
+          </Button>
+        </>
+      )
+      break
+  }
+  return (
+    <div className="notice chat-problem" data-tone="error" role="alert">
+      <span className="notice-mark">{t('problem.mark')}</span>
+      <div className="grid gap-2">{body}</div>
+      <button type="button" className="chat-problem-close" aria-label={t('problem.dismiss')} onClick={chat.dismissProblem}>
+        ×
+      </button>
+    </div>
+  )
+}
