@@ -1,3 +1,5 @@
+import { writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { serve } from '@hono/node-server'
 import { loadConfig } from './config.js'
 import { openDb } from './db.js'
@@ -10,6 +12,7 @@ import { VersionStore } from './versions/store.js'
 import { LlmRegistry } from './llm/providers.js'
 import { FakeProvider } from './llm/fake.js'
 import { Engine } from './chat/engine.js'
+import { projectRoot, type WebSource } from './console.js'
 
 const config = loadConfig(process.env)
 const db = openDb(config.dataDir)
@@ -24,8 +27,12 @@ const base = {
   store: new VersionStore(db, config.dataDir, settings),
   llm: new LlmRegistry({ fake: process.env.SELFUI_FAKE_LLM === '1' ? new FakeProvider() : null }),
 }
+// Consola: la compilada en dist/web o, con SELFUI_VITE_URL (solo `npm run dev`), el servidor de Vite.
+const web: WebSource = process.env.SELFUI_VITE_URL && !config.production
+  ? { devServer: process.env.SELFUI_VITE_URL }
+  : { dir: join(projectRoot(), 'dist', 'web') }
 // Al construirse, el motor marca como detenido cualquier turno que quedó colgado.
-const app = createApp({ ...base, engine: new Engine(base) })
+const app = createApp({ ...base, engine: new Engine(base) }, { web })
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`selfui escuchando en :${info.port} (sitio ${config.siteHost}, admin ${config.adminHost})`)
@@ -43,6 +50,8 @@ if (token) {
   const width = Math.max(...lines.map((l) => l.length))
   const bar = '+' + '-'.repeat(width + 2) + '+'
   console.log([bar, ...lines.map((l) => `| ${l.padEnd(width)} |`), bar].join('\n'))
+  // SOLO PRUEBAS: los tests de punta a punta leen la clave de este archivo en vez de los logs.
+  if (process.env.SELFUI_TOKEN_FILE) writeFileSync(process.env.SELFUI_TOKEN_FILE, token, { mode: 0o600 })
 }
 
 let closing = false

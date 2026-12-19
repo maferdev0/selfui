@@ -13,10 +13,12 @@ import type { Engine } from './chat/engine.js'
 import { createChatRoutes } from './chat/routes.js'
 import { createProposalRoutes } from './proposals/routes.js'
 import { createAttachmentRoutes } from './attachments/routes.js'
+import { createSettingsRoutes } from './settingsRoutes.js'
+import { consoleApp, type WebSource } from './console.js'
 
 export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys; store: VersionStore; llm: LlmRegistry; engine: Engine }
 
-function createAdmin(deps: Deps): Hono {
+function createAdmin(deps: Deps, web: WebSource | undefined): Hono {
   const admin = new Hono()
   admin.use('*', originGuard(deps.config))
   admin.route('/', createAuthRoutes(deps))
@@ -27,12 +29,16 @@ function createAdmin(deps: Deps): Hono {
   admin.route('/', createChatRoutes(deps))
   admin.route('/', createProposalRoutes(deps))
   admin.route('/', createAttachmentRoutes(deps))
+  admin.route('/', createSettingsRoutes(deps))
   admin.get('/api/health', (c) => c.json({ ok: true }))
+  // Lo último: la consola responde lo que ninguna ruta del servidor tomó.
+  if (web) admin.route('/', consoleApp(web))
   return admin
 }
 
-export function createApp(deps: Deps): Hono {
-  const admin = createAdmin(deps)
+/** `web`: de dónde sale la consola en el host de admin; sin él, solo la API. Nunca en el host público. */
+export function createApp(deps: Deps, opts: { web?: WebSource } = {}): Hono {
+  const admin = createAdmin(deps, opts.web)
   const site = siteApp(deps)
   const app = new Hono()
   app.get('/_health', (c) => c.text('ok'))

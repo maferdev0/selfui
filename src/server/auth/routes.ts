@@ -83,7 +83,12 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
   }
 
   routes.get('/api/auth/state', (c) =>
-    c.json({ installed: hasUser(db), authenticated: getSessionUser(db, getCookie(c, SESSION_COOKIE)) !== null }),
+    c.json({
+      installed: hasUser(db),
+      authenticated: getSessionUser(db, getCookie(c, SESSION_COOKIE)) !== null,
+      // Idioma por defecto de la consola, para las pantallas previas al acceso.
+      locale: deps.settings.get('locale'),
+    }),
   )
 
   routes.post('/api/auth/install', async (c) => {

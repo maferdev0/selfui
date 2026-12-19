@@ -7,15 +7,21 @@
     "node": ">=22"
   },
   "scripts": {
-    "dev": "tsx watch src/server/index.ts",
-    "build": "tsc -p tsconfig.json && mkdir -p dist/src/server/migrations && cp src/server/migrations/*.sql dist/src/server/migrations/ && mkdir -p dist/src/server/site && cp src/server/site/*.html dist/src/server/site/",
+    "dev": "node scripts/dev.mjs",
+    "build": "tsc -p tsconfig.json && mkdir -p dist/src/server/migrations && cp src/server/migrations/*.sql dist/src/server/migrations/ && mkdir -p dist/src/server/site && cp src/server/site/*.html dist/src/server/site/ && npm run build:web",
     "start": "node dist/src/server/index.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "dev:server": "tsx watch src/server/index.ts",
+    "build:web": "tsc -p tsconfig.web.json && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json && tsc -p tsconfig.e2e.json",
+    "test:e2e": "playwright test --trace off"
   },
   "dependencies": {
     "@ai-sdk/anthropic": "^4.0.125",
     "@ai-sdk/google": "^4.0.146",
     "@ai-sdk/openai": "^4.0.141",
+    "@fontsource-variable/archivo": "^5.3.1",
+    "@fontsource/ibm-plex-mono": "^5.3.2",
     "@hono/node-server": "^2.1.13",
     "@node-rs/argon2": "^2.2.2",
     "@tailwindcss/node": "^4.3.5",
@@ -23,14 +29,22 @@
     "better-sqlite3": "^13.2.0",
     "hono": "^5.0.3",
     "liquidjs": "^10.31.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
     "tailwindcss": "^4.3.5",
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
+    "@tailwindcss/vite": "^4.3.5",
     "@types/better-sqlite3": "^9.6.0",
     "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.3.1",
     "tsx": "^4.23.16",
     "typescript": "^7.1.2",
+    "vite": "^8.4.4",
     "vitest": "^5.1.2"
   }
 }

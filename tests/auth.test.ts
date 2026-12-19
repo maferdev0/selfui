@@ -61,9 +61,9 @@ describe('instalación', () => {
     expect(r.status).toBe(200)
   })
   it('auth/state refleja instalación y sesión', async () => {
-    expect(await (await get('/api/auth/state')).json()).toEqual({ installed: false, authenticated: false })
+    expect(await (await get('/api/auth/state')).json()).toEqual({ installed: false, authenticated: false, locale: 'es' })
     const cookie = await loginAs(app, deps)
-    expect(await (await get('/api/auth/state', { cookie })).json()).toEqual({ installed: true, authenticated: true })
+    expect(await (await get('/api/auth/state', { cookie })).json()).toEqual({ installed: true, authenticated: true, locale: 'es' })
   })
 })
 

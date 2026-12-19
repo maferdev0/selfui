@@ -1,0 +1,124 @@
+/*
+ * Tokens de la consola. Todas las pantallas usan estas variables; ver docs/design/console.md.
+ *
+ * Mesa de pruebas de imprenta: papel cálido, tinta casi negra, filetes finos en lugar de
+ * tarjetas, un solo color de acento (rojo de corrector) reservado para estados.
+ */
+
+:root {
+  /* ── Tipografía ─────────────────────────────────────────────── */
+  --font-text: 'Archivo Variable', 'Archivo', 'Helvetica Neue', Arial, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
+
+  /* Anchos del eje wdth de Archivo (62–125). */
+  --wdth-condensed: 72%;
+  --wdth-normal: 100%;
+  --wdth-wide: 118%;
+
+  /* Escala (px a 16 de base): densa, para trabajar, no para leer de lejos. */
+  --text-micro: 0.6875rem; /* 11  — rótulos en versalitas, sellos */
+  --text-meta: 0.78125rem; /* 12.5 — mono: ids, horas, versiones */
+  --text-ui: 0.875rem; /* 14  — controles, tablas */
+  --text-body: 0.9375rem; /* 15  — texto corrido, campos */
+  --text-lead: 1.0625rem; /* 17  — bajada */
+  --text-h3: 1.25rem; /* 20 */
+  --text-h2: 1.75rem; /* 28 */
+  --text-h1: 2.5rem; /* 40  — título de pantalla */
+
+  --leading-tight: 1.08;
+  --leading-ui: 1.35;
+  --leading-body: 1.5;
+  --tracking-caps: 0.07em;
+  --tracking-mono-caps: 0.06em;
+
+  /* ── Espacio y densidad ─────────────────────────────────────── */
+  --unit: 4px;
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+  --space-8: 72px;
+  --control-h: 36px;
+  --control-h-sm: 28px;
+  --gutter-w: 13.5rem; /* columna de pasos / índice */
+  --measure: 40rem; /* ancho de la columna principal */
+  --notes-w: 15rem; /* columna de notas al margen */
+
+  /* ── Filetes y esquinas ─────────────────────────────────────── */
+  --hairline: 1px;
+  --rule-heavy: 2px;
+  --radius: 1px; /* casi recto: el filo de un papel cortado, no un botón de app */
+  --focus-width: 2px;
+  --focus-offset: 2px;
+
+  /* ── Movimiento ─────────────────────────────────────────────── */
+  --dur-fast: 90ms;
+  --dur: 160ms;
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+
+  /* ── Color: claro (papel) ───────────────────────────────────── */
+  color-scheme: light;
+  --paper: #f1ece1; /* fondo: papel de prueba, cálido */
+  --paper-raised: #faf7f0; /* campos y hojas encima del papel */
+  --paper-sunken: #e8e2d4; /* filas seleccionadas, zonas inactivas */
+  --ink: #1c1a16; /* texto y filetes fuertes — 14.7:1 */
+  --ink-2: #5b5547; /* texto secundario — 6.3:1 */
+  --ink-3: #6b6556; /* metadatos, pistas — 4.9:1 */
+  --rule: #cfc7b7; /* filetes finos decorativos */
+  --rule-strong: #878072; /* bordes de controles — 3.3:1 (WCAG 1.4.11) */
+  --grid: rgb(28 26 22 / 0.045); /* retícula visible del fondo */
+  --accent: #c2361c; /* rojo de corrector: SOLO estado (publicado, error, actual) — 4.6:1 */
+  --accent-ink: #fbf6ee; /* texto sobre acento — 5.1:1 */
+  --accent-wash: rgb(194 54 28 / 0.08);
+  --focus: var(--ink);
+  --selection: rgb(194 54 28 / 0.18);
+}
+
+/* Oscuro de verdad: negro cálido, no gris azulado. */
+:root[data-theme='dark'] {
+  color-scheme: dark;
+  --paper: #0f0f0e;
+  --paper-raised: #171715;
+  --paper-sunken: #1f1e1b;
+  --ink: #e8e3d7; /* 15.0:1 */
+  --ink-2: #a8a294; /* 7.5:1 */
+  --ink-3: #8e897d; /* 5.5:1 */
+  --rule: #2f2e2a;
+  --rule-strong: #6c685f; /* 3.5:1 */
+  --grid: rgb(232 227 215 / 0.04);
+  --accent: #ff6a47; /* 6.8:1 */
+  --accent-ink: #0f0f0e;
+  --accent-wash: rgb(255 106 71 / 0.1);
+  --focus: var(--ink);
+  --selection: rgb(255 106 71 / 0.28);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --paper: #0f0f0e;
+    --paper-raised: #171715;
+    --paper-sunken: #1f1e1b;
+    --ink: #e8e3d7;
+    --ink-2: #a8a294;
+    --ink-3: #8e897d;
+    --rule: #2f2e2a;
+    --rule-strong: #6c685f;
+    --grid: rgb(232 227 215 / 0.04);
+    --accent: #ff6a47;
+    --accent-ink: #0f0f0e;
+    --accent-wash: rgb(255 106 71 / 0.1);
+    --focus: var(--ink);
+    --selection: rgb(255 106 71 / 0.28);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-fast: 0ms;
+    --dur: 0ms;
+  }
+}
