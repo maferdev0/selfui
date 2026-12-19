@@ -1,6 +1,6 @@
 import { tool, type Tool } from 'ai'
 import { z } from 'zod'
-import { axesSchema, summarize, withPendingManifest, type ProposalStore } from '../proposals/store.js'
+import { axesSchema, ProposalLimitError, summarize, withPendingManifest, type ProposalStore } from '../proposals/store.js'
 import type { SiteInfo } from '../site/render.js'
 import { finalizeManifest } from '../site/validate.js'
 import { normalizePath, PathError } from '../tree/paths.js'
@@ -44,7 +44,7 @@ function guard<T>(fn: () => T): T {
   try {
     return fn()
   } catch (e) {
-    if (e instanceof PathError || e instanceof LimitError || e instanceof StageError) throw new ToolError(e.message)
+    if (e instanceof PathError || e instanceof LimitError || e instanceof StageError || e instanceof ProposalLimitError) throw new ToolError(e.message)
     throw e
   }
 }
@@ -144,7 +144,7 @@ const REGISTRY: ToolDef[] = [
           return withPendingManifest(manifest, async () => {
             guard(() => proposalManifest(ctx.store, input.files, manifest))
             const fin = await finalizeManifest(ctx.store, manifest, ctx.site)
-            const proposal = ctx.proposals.create({ title: input.title, rationale: input.rationale, axes: input.axes, manifest: fin.manifest, errors: fin.errors })
+            const proposal = guard(() => ctx.proposals.create({ title: input.title, rationale: input.rationale, axes: input.axes, manifest: fin.manifest, errors: fin.errors }))
             ctx.emit({ type: 'proposal', proposal: summarize(proposal) })
             if (fin.errors.length === 0) return { id: proposal.id, round: proposal.round, errors: [] }
             return {

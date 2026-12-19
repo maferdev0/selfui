@@ -70,6 +70,18 @@ describe('VersionStore', () => {
     expect(s.get(b.id)).toEqual(b)
     expect(b).toMatchObject({ pinned: false, archived: false, hasErrors: false, errors: [], parentPruned: false })
   })
+  it('liveChildCount cuenta solo hijos no archivados (null: raíces)', () => {
+    expect(s.liveChildCount(null)).toBe(0)
+    const a = c(null)
+    expect(s.liveChildCount(null)).toBe(1)
+    expect(s.liveChildCount(a.id)).toBe(0)
+    const b1 = c(a.id)
+    const b2 = c(a.id)
+    expect(s.liveChildCount(a.id)).toBe(2)
+    s.goto(b1.id)
+    s.archiveBranch(b2.id)
+    expect(s.liveChildCount(a.id)).toBe(1)
+  })
   it('commit rechaza padre inexistente y blobs que no existen', () => {
     expect(() => s.commit({ parentId: 'noexiste1234', manifest: {}, summary: 'x' })).toThrow()
     expect(() => s.commit({ parentId: null, manifest: { 'a.html': 'f'.repeat(64) }, summary: 'x' })).toThrow()

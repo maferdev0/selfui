@@ -3,7 +3,7 @@ import { createApp, type Deps } from '../src/server/app.js'
 import type { ChatEvent } from '../src/server/chat/messages.js'
 import { buildSystemPrompt } from '../src/server/chat/prompt.js'
 import type { FakeProvider } from '../src/server/llm/fake.js'
-import { ProposalStore, MAX_PROPOSALS } from '../src/server/proposals/store.js'
+import { ProposalStore, ProposalLimitError, MAX_PROPOSALS } from '../src/server/proposals/store.js'
 import { createPreviewToken } from '../src/server/site/previewToken.js'
 import { activeStagings, Staging } from '../src/server/tree/staging.js'
 import { prune, liveExtraManifests } from '../src/server/versions/prune.js'
@@ -359,6 +359,74 @@ describe('API de propuestas', () => {
     expect(deps.engine.isRunning()).toBe(false)
   })
 
+  it('DELETE /api/proposals/:id descarta; 404 si no existe, 409 si ya se usó o hay un turno', async () => {
+    expect((await call('DELETE', '/api/proposals/x', undefined, false)).status).toBe(401)
+    expect((await call('DELETE', '/api/proposals/nada')).status).toBe(404)
+    toProposals()
+    await proposalsTurn([proposal('A'), proposal('B')])
+    const [a, b] = deps.engine.proposals.list()
+    const del = await call('DELETE', `/api/proposals/${a!.id}`)
+    expect(del.status).toBe(200)
+    expect(await del.json()).toEqual({ deleted: true })
+    expect(deps.engine.proposals.list().map((p) => p.id)).toEqual([b!.id])
+    fake.script([{ text: Array.from({ length: 400 }, (_, i) => `palabra${i}`).join(' ') }])
+    const running = await call('POST', '/api/chat/send', { text: 'hola' })
+    const busy = await call('DELETE', `/api/proposals/${b!.id}`)
+    expect(busy.status).toBe(409)
+    expect(await busy.json()).toEqual({ error: 'busy' })
+    deps.engine.stop()
+    await running.text()
+    fake.script([{ text: 'Manual enseguida.' }])
+    await (await call('POST', `/api/proposals/${b!.id}/use`)).text()
+    const used = await call('DELETE', `/api/proposals/${b!.id}`)
+    expect(used.status).toBe(409)
+    expect(await used.json()).toEqual({ error: 'used' })
+    expect(deps.engine.proposals.get(b!.id)).not.toBeNull()
+  })
+
+  it('el nodo de use lleva el mensaje de la nota; editar o regenerar antes de use → 409 invalid_target', async () => {
+    toProposals()
+    await proposalsTurn([proposal('A')])
+    const before = deps.engine.messages.active()
+    const userBefore = before.find((m) => m.role === 'user')!
+    const assistantBefore = before.filter((m) => m.role === 'assistant').at(-1)!
+    const [p] = deps.engine.proposals.list()
+    fake.script([{ text: 'Manual enseguida.' }])
+    await (await call('POST', `/api/proposals/${p!.id}/use`)).text()
+    const node = deps.store.draft()!
+    const note = deps.engine.messages.active().at(-2)!
+    expect(note.role).toBe('system')
+    expect(node.messageId).toBe(note.id)
+    expect(note.nodeId).toBe(node.id)
+    expect(JSON.stringify(note.parts)).toContain(node.id)
+    const count = deps.engine.messages.count()
+    for (const r of [await call('POST', `/api/chat/edit/${userBefore.id}`, { text: 'otra cosa' }), await call('POST', `/api/chat/regenerate/${assistantBefore.id}`)]) {
+      expect(r.status).toBe(409)
+      expect(await r.json()).toEqual({ error: 'invalid_target' })
+    }
+    expect(deps.engine.messages.count()).toBe(count)
+    expect(deps.engine.messages.active().at(-2)!.id).toBe(note.id)
+    expect(deps.engine.state().stage).toBe('build')
+    // Regenerar la respuesta que siguió a use sí vale: no cruza el nodo.
+    const after = deps.engine.messages.active().at(-1)!
+    fake.script([{ text: 'Otra vez.' }])
+    const regen = await call('POST', `/api/chat/regenerate/${after.id}`)
+    expect(regen.status).toBe(200)
+    await regen.text()
+    expect(deps.store.draft()!.id).toBe(node.id)
+  })
+
+  it('el prompt de propuestas no lista las que tienen errores', async () => {
+    toProposals()
+    await proposalsTurn([proposal('Rota', { 'index.html': '{% if %}' }), proposal('Sana')])
+    const calls = fake.calls.length
+    fake.script([{ text: 'Van más.' }])
+    await (await call('POST', '/api/proposals/more', {})).text()
+    const system = JSON.stringify(fake.calls[calls]!.prompt.filter((m) => m.role === 'system'))
+    expect(system).toContain('Sana — ')
+    expect(system).not.toContain('Rota — ')
+  })
+
   it('use, more y redesign → 409 busy mientras corre un turno', async () => {
     toProposals()
     await proposalsTurn([proposal('A')])
@@ -393,7 +461,7 @@ describe('poda y límite de propuestas', () => {
     expect(deps.store.listBlobs()).not.toContain(p!.manifest['index.html'])
   })
 
-  it(`guarda como máximo ${MAX_PROPOSALS}: borra las más viejas sin usar de rondas anteriores`, () => {
+  it(`guarda como máximo ${MAX_PROPOSALS}: borra las más viejas sin usar de rondas anteriores; si no hay cuáles, rechaza`, () => {
     const store = new ProposalStore(deps.db)
     const make = (title: string) => store.create({ title, rationale: 'r', axes: axes(title), manifest: {}, errors: [] })
     const first = Array.from({ length: 12 }, (_, i) => make(`r1-${i}`))
@@ -403,10 +471,20 @@ describe('poda y límite de propuestas', () => {
     const titles = store.list().map((p) => p.title)
     expect(titles).toHaveLength(12)
     expect(titles).toEqual(['r1-0', ...first.slice(4).map((p) => p.title), ...second.map((p) => p.title)])
-    // Si todas las anteriores están usadas o son de la ronda actual, no se borra nada más.
-    for (let i = 0; i < 12; i++) make(`r2-extra-${i}`)
-    expect(store.list().filter((p) => p.round === 2)).toHaveLength(15)
+    // Las anteriores sin usar se van agotando; cuando ya no queda ninguna, se rechaza.
+    for (let i = 0; i < 8; i++) make(`r2-extra-${i}`)
+    expect(store.list()).toHaveLength(12)
+    expect(() => make('una más')).toThrow(ProposalLimitError)
+    expect(store.list()).toHaveLength(12)
     expect(store.list().map((p) => p.title)).toContain('r1-0')
+  })
+
+  it('al llegar al tope, create_proposal devuelve un error que pide al usuario elegir o descartar', async () => {
+    toProposals()
+    for (let i = 0; i < MAX_PROPOSALS; i++) deps.engine.proposals.create({ title: `p${i}`, rationale: 'r', axes: axes(`p${i}`), manifest: {}, errors: [] })
+    const events = await proposalsTurn([proposal('Trece')])
+    expect(toolEnds(events)[0]!.error).toMatch(/elija una de las existentes o que descarte/)
+    expect(deps.engine.proposals.list()).toHaveLength(MAX_PROPOSALS)
   })
 
   it('newRound no deja rondas vacías', () => {

@@ -11,7 +11,7 @@ export interface PromptState {
   fileList: string[]
   draftId: string | null
   locale: Locale
-  /** Propuestas ya hechas (todas las rondas): las nuevas tienen que diferir de ellas. */
+  /** Propuestas sin errores ya hechas (todas las rondas): las nuevas tienen que diferir de ellas. */
   proposals?: { round: number; title: string; axes: Axes }[]
 }
 

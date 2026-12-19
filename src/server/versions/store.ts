@@ -183,8 +183,9 @@ export class VersionStore {
     this.db.prepare('UPDATE version_pointers SET draft_id = ? WHERE id = 1').run(id)
   }
 
-  private liveChildren(id: string): number {
-    return (this.db.prepare('SELECT COUNT(*) AS n FROM version_nodes WHERE parent_id = ? AND archived = 0').get(id) as { n: number }).n
+  /** Hijos no archivados de `id`; con `null`, raíces no archivadas. */
+  liveChildCount(id: string | null): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM version_nodes WHERE parent_id IS ? AND archived = 0').get(id) as { n: number }).n
   }
 
   commit(a: { parentId: string | null; manifest: Manifest; summary: string; messageId?: string; errors?: string[] }): VNode {
@@ -204,7 +205,7 @@ export class VersionStore {
         const hasChildren = this.db.prepare('SELECT 1 FROM version_nodes WHERE parent_id = ? LIMIT 1').get(a.parentId) !== undefined
         forkDepth = parent.fork_depth + (hasChildren ? 1 : 0)
         // Un padre archivado no es punta: colgarle un hijo vivo agrega una punta.
-        opensBranch = parent.archived === 1 || this.liveChildren(a.parentId) > 0
+        opensBranch = parent.archived === 1 || this.liveChildCount(a.parentId) > 0
       }
       const maxForkDepth = this.settings.get('maxForkDepth')
       if (forkDepth > maxForkDepth) throw new ForkDepthError(forkDepth, maxForkDepth)
@@ -296,12 +297,12 @@ export class VersionStore {
   archiveBranch(tipId: string): void {
     this.db.transaction(() => {
       const tip = this.mustRow(tipId)
-      if (this.liveChildren(tipId) > 0) throw new Error(`${tipId} no es una punta`)
+      if (this.liveChildCount(tipId) > 0) throw new Error(`${tipId} no es una punta`)
       const draftId = this.pointers().draft_id
       if (tipId === draftId) throw new Error('no se puede archivar la rama del borrador')
       const mark = this.db.prepare('UPDATE version_nodes SET archived = 1 WHERE id = ?')
       let cur: Row | undefined = tip
-      while (cur && cur.id !== draftId && this.liveChildren(cur.id) === 0) {
+      while (cur && cur.id !== draftId && this.liveChildCount(cur.id) === 0) {
         mark.run(cur.id)
         cur = cur.parent_id ? this.row(cur.parent_id) : undefined
       }

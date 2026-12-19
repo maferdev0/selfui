@@ -33,7 +33,7 @@ export class NoModelError extends Error {
 /** Pedido que no corresponde al estado de la conversación; `code` lo distingue para la API. */
 export class ConflictError extends Error {
   constructor(
-    readonly code: 'already_started' | 'not_found' | 'invalid_target' | 'wrong_stage' | 'has_errors',
+    readonly code: 'already_started' | 'not_found' | 'invalid_target' | 'wrong_stage' | 'has_errors' | 'used',
     message: string,
   ) {
     super(message)
@@ -70,9 +70,9 @@ interface TurnSpec {
   opening?: boolean
   /**
    * Cambios de estado que abren el turno, dentro de la misma transacción (si fallan, no queda nada).
-   * Devuelve la nota de sistema que dispara el turno y eventos para el principio del stream.
+   * Devuelve la nota de sistema que dispara el turno (si no la insertó él mismo) y eventos para el principio del stream.
    */
-  prepare?: () => { note: string; events?: ChatEvent[] }
+  prepare?: () => { note?: string; events?: ChatEvent[] }
 }
 
 interface NoteTexts {
@@ -241,14 +241,26 @@ export class Engine {
     return this.begin(model, {
       prepare: () => {
         const { store } = this.deps
-        const node = store.commit({ parentId: store.draft()?.id ?? null, manifest: proposal.manifest, summary: t.proposalSummary(proposal.title) })
+        // La nota que abre el turno es el mensaje del nodo: marca el punto que editar o regenerar no puede cruzar.
+        const note = this.messages.insert({ role: 'system', parts: [], status: 'complete' })
+        const node = store.commit({ parentId: store.draft()?.id ?? null, manifest: proposal.manifest, summary: t.proposalSummary(proposal.title), messageId: note.id })
+        this.messages.update(note.id, { parts: [{ type: 'text', text: t.useProposal(proposal.title, node.id) }], nodeId: node.id })
         this.conversation.setStage('build')
         this.conversation.clearStyleGuide()
         this.conversation.setLastDraft(node.id)
         this.proposals.markUsed(proposal.id)
-        return { note: t.useProposal(proposal.title, node.id), events: [{ type: 'node', node }, { type: 'stage', stage: 'build' }] }
+        return { events: [{ type: 'node', node }, { type: 'stage', stage: 'build' }] }
       },
     })
+  }
+
+  /** El usuario descarta una propuesta de la galería; una ya usada queda como registro. */
+  discardProposal(id: string): void {
+    this.ensureIdle()
+    const proposal = this.proposals.get(id)
+    if (!proposal) throw new ConflictError('not_found', 'propuesta inexistente')
+    if (proposal.used) throw new ConflictError('used', 'esa propuesta ya se usó')
+    this.proposals.delete(id)
   }
 
   /** "Generar más": nueva ronda y un turno de propuestas que tiene que diferir de las existentes. */
@@ -343,6 +355,10 @@ export class Engine {
       let rolledBack = false
       if (spec.rollbackFromSeq !== undefined) {
         const replaced = this.messages.supersedeFrom(spec.rollbackFromSeq)
+        // Una nota de sistema con nodo es la de "Usar esta": la etapa y el manual no se pueden deshacer.
+        if (replaced.some((m) => m.role === 'system' && m.nodeId !== null)) {
+          throw new ConflictError('invalid_target', 'ese mensaje es anterior a la propuesta elegida; no se puede volver antes de ella')
+        }
         const first = replaced.find((m) => m.nodeId !== null)
         const node = first?.nodeId ? store.get(first.nodeId) : null
         if (node) {
@@ -360,7 +376,7 @@ export class Engine {
         if (!this.hasNote(note)) notes.push(note)
       }
       if (spec.opening) notes.push(t.opening)
-      if (opened) notes.push(opened.note)
+      if (opened?.note) notes.push(opened.note)
 
       for (const text of notes) this.messages.insert({ role: 'system', parts: [{ type: 'text', text }], status: 'complete' })
       if (spec.userText !== undefined) this.messages.insert({ role: 'user', parts: [{ type: 'text', text: spec.userText }], status: 'complete' })
@@ -409,7 +425,7 @@ export class Engine {
           fileList: staging.list(),
           draftId: base?.id ?? null,
           locale: this.locale,
-          proposals: stage === 'proposals' ? this.proposals.list().map((p) => ({ round: p.round, title: p.title, axes: p.axes })) : undefined,
+          proposals: stage === 'proposals' ? this.proposals.list().filter((p) => p.errors.length === 0).map((p) => ({ round: p.round, title: p.title, axes: p.axes })) : undefined,
         }),
         messages: toModelMessages(this.messages.active().filter((m) => m.id !== turn.messageId)),
         tools: toolsFor(stage, { staging, conversation: this.conversation, emit, store, site: siteInfo(this.deps), proposals: this.proposals }),
@@ -464,7 +480,8 @@ export class Engine {
         // Nodo, mensaje y borrador en una sola transacción: nunca un nodo junto a un mensaje fallido.
         const node = this.deps.db.transaction(() => {
           const current = store.draft()?.id ?? null
-          const baseHadChildren = store.tree().nodes.some((v) => v.parentId === (base?.id ?? null))
+          // Igual que `commit` decide si abre una rama: hijos vivos, o una base archivada.
+          const baseHadChildren = base ? base.archived || store.liveChildCount(base.id) > 0 : store.liveChildCount(null) > 0
           const created = store.commit({ parentId: base?.id ?? null, manifest: fin.manifest, summary, messageId: turn.messageId, errors: fin.errors })
           this.messages.update(turn.messageId, { parts, status: 'complete', nodeId: created.id })
           if (current !== turn.startDraftId && current !== null) {

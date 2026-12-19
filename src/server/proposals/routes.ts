@@ -47,6 +47,15 @@ export function createProposalRoutes(deps: Pick<Deps, 'db' | 'engine'>, opts: { 
     return stream(c, () => engine.moreProposals(body.data.note || undefined))
   })
 
+  routes.delete('/api/proposals/:id', (c) => {
+    try {
+      engine.discardProposal(c.req.param('id'))
+      return c.json({ deleted: true })
+    } catch (e) {
+      return startFailure(c, e)
+    }
+  })
+
   routes.post('/api/proposals/:id/use', (c) => stream(c, () => engine.useProposal(c.req.param('id'))))
 
   return routes

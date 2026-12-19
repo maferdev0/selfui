@@ -6,6 +6,16 @@ import type { Manifest } from '../versions/store.js'
 /** Propuestas guardadas como máximo; al pasarse se borran las más viejas sin usar de rondas anteriores. */
 export const MAX_PROPOSALS = 12
 
+/** La galería está llena y no hay propuestas viejas sin usar para hacer lugar. */
+export class ProposalLimitError extends Error {
+  constructor() {
+    super(
+      `ya hay ${MAX_PROPOSALS} propuestas y ninguna de rondas anteriores se puede borrar: no crees más; pedile al usuario que elija una de las existentes o que descarte algunas`,
+    )
+    this.name = 'ProposalLimitError'
+  }
+}
+
 export const axesSchema = z.object({
   typography: z.string().trim().min(1).max(300),
   structure: z.string().trim().min(1).max(300),
@@ -102,28 +112,35 @@ export class ProposalStore {
     return round + 1
   }
 
-  /** Guarda una propuesta en la ronda actual y aplica el tope de `MAX_PROPOSALS`. */
+  /**
+   * Guarda una propuesta en la ronda actual. Si la galería está en `MAX_PROPOSALS`, primero borra
+   * las más viejas sin usar de rondas anteriores; si así no hay lugar, lanza `ProposalLimitError`.
+   */
   create(a: { title: string; rationale: string; axes: Axes; manifest: Manifest; errors: string[] }): Proposal {
     return this.db.transaction(() => {
       const id = newId()
       const round = this.currentRound()
+      this.makeRoom(round)
       const seq = (this.db.prepare('SELECT COALESCE(MAX(seq), 0) + 1 AS s FROM proposals').get() as { s: number }).s
       this.db
         .prepare('INSERT INTO proposals (id, seq, round, title, rationale, axes, manifest, errors, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
         .run(id, seq, round, a.title, a.rationale, JSON.stringify(a.axes), JSON.stringify(a.manifest), JSON.stringify(a.errors), Date.now())
-      this.evict(round)
       return this.get(id)!
     })()
   }
 
-  private evict(round: number): void {
-    const count = (this.db.prepare('SELECT COUNT(*) AS n FROM proposals').get() as { n: number }).n
-    const excess = count - MAX_PROPOSALS
+  private count(): number {
+    return (this.db.prepare('SELECT COUNT(*) AS n FROM proposals').get() as { n: number }).n
+  }
+
+  private makeRoom(round: number): void {
+    const excess = this.count() - MAX_PROPOSALS + 1
     if (excess <= 0) return
     const victims = this.db
       .prepare('SELECT id FROM proposals WHERE round < ? AND used_at IS NULL ORDER BY seq LIMIT ?')
       .all(round, excess) as { id: string }[]
     for (const v of victims) this.delete(v.id)
+    if (this.count() >= MAX_PROPOSALS) throw new ProposalLimitError()
   }
 
   get(id: string): Proposal | null {
