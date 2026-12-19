@@ -206,4 +206,17 @@ describe('bandeja de envíos (admin)', () => {
     expect((await a(`/api/submissions/${id}`, cookie, { method: 'DELETE' })).status).toBe(200)
     expect((await a(`/api/submissions/${id}`, cookie, { method: 'DELETE' })).status).toBe(404)
   })
+  it('GET /api/submissions/forms: formularios con conteos y campos de la definición publicada', async () => {
+    const cookie = await loginAs(app, deps)
+    expect((await a('/api/submissions/forms', undefined)).status).toBe(401)
+    deps.db.prepare("INSERT INTO submissions (form, data, ip_hash, created_at, read) VALUES ('contact', '{}', 'h', 1, 1), ('contact', '{}', 'h', 2, 0), ('gone', '{}', 'h', 3, 0)").run()
+    const body = await (await a('/api/submissions/forms', cookie)).json()
+    expect(body).toEqual([
+      { form: 'contact', total: 2, unread: 1, fields: ['name', 'email', 'msg', 'topic', 'ok'] },
+      { form: 'gone', total: 1, unread: 1, fields: [] },
+    ])
+    // Un formulario publicado sin envíos también aparece, con su tabla vacía.
+    deps.db.prepare('DELETE FROM submissions').run()
+    expect(await (await a('/api/submissions/forms', cookie)).json()).toEqual([{ form: 'contact', total: 0, unread: 0, fields: ['name', 'email', 'msg', 'topic', 'ok'] }])
+  })
 })

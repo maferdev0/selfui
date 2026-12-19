@@ -81,3 +81,71 @@ export function loadCollections(
   }
   return out
 }
+
+export const SCHEMA_FILE = 'schema.json'
+export const collectionDir = (name: string) => `${ROOT}${name}/`
+export const entryPath = (collection: string, id: string) => `${ROOT}${collection}/entries/${id}.json`
+
+/** Valor vacío de un campo: lo que `loadCollections` pone cuando falta. */
+export const emptyValue = (type: FieldType): '' | null => (type === 'number' || type === 'boolean' ? null : '')
+
+const MAX_TEXT: Record<FieldType, number> = { text: 2_000, richtext: 200_000, number: 0, date: 40, image: 2_000, url: 2_000, boolean: 0 }
+
+/** `/ruta`, `ruta/relativa` o `http(s)://…`; nunca otro esquema (`javascript:`, `data:`…). */
+function isLink(v: string): boolean {
+  if (/^[a-z][a-z0-9+.-]*:/i.test(v)) {
+    try {
+      const u = new URL(v)
+      return u.protocol === 'https:' || u.protocol === 'http:'
+    } catch {
+      return false
+    }
+  }
+  return !v.startsWith('//') && !/[\s<>"]/.test(v)
+}
+
+function isDate(v: string): boolean {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v)
+  if (!m) return false
+  const d = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
+  return d.getUTCFullYear() === Number(m[1]) && d.getUTCMonth() === Number(m[2]) - 1 && d.getUTCDate() === Number(m[3])
+}
+
+/**
+ * Valida los datos de una entrada contra su esquema: tipo de cada campo, requeridos no vacíos y
+ * ningún campo ajeno. Devuelve los valores de todos los campos del esquema (los que faltan, vacíos)
+ * o, por campo, `required` / `invalid` / `unknown`.
+ */
+export function validateEntry(
+  schema: CollectionSchema,
+  data: Record<string, unknown>,
+): { values: Record<string, unknown> } | { fields: Record<string, 'required' | 'invalid' | 'unknown'> } {
+  const fields: Record<string, 'required' | 'invalid' | 'unknown'> = {}
+  const known = new Set(schema.fields.map((f) => f.name))
+  for (const k of Object.keys(data)) if (!known.has(k)) fields[k] = 'unknown'
+  const values: Record<string, unknown> = {}
+  for (const f of schema.fields) {
+    const raw = Object.hasOwn(data, f.name) ? data[f.name] : undefined
+    let v: unknown = raw === undefined ? emptyValue(f.type) : raw
+    let ok: boolean
+    switch (f.type) {
+      case 'number':
+        ok = v === null || (typeof v === 'number' && Number.isFinite(v))
+        break
+      case 'boolean':
+        ok = v === null || typeof v === 'boolean'
+        break
+      default:
+        ok = typeof v === 'string' && v.length <= MAX_TEXT[f.type]
+        if (ok && f.type !== 'richtext') v = (v as string).trim()
+        if (ok && v !== '') {
+          if (f.type === 'date') ok = isDate(v as string)
+          if (f.type === 'url' || f.type === 'image') ok = isLink(v as string)
+        }
+    }
+    if (!ok) fields[f.name] = 'invalid'
+    else if (f.required && (v === null || (typeof v === 'string' && v.trim() === ''))) fields[f.name] = 'required'
+    else values[f.name] = v
+  }
+  return Object.keys(fields).length > 0 ? { fields } : { values }
+}

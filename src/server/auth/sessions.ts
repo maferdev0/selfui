@@ -42,3 +42,8 @@ export function getSessionUser(db: Db, token: string | undefined, now = Date.now
 export function destroySession(db: Db, token: string | undefined): void {
   if (token) db.prepare('DELETE FROM sessions WHERE id = ?').run(sessionId(token))
 }
+
+/** Borra todas las sesiones del usuario salvo la de `keepToken`. */
+export function destroyOtherSessions(db: Db, userId: number, keepToken: string): void {
+  db.prepare('DELETE FROM sessions WHERE user_id = ? AND id != ?').run(userId, sessionId(keepToken))
+}

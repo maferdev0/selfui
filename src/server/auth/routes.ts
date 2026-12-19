@@ -12,6 +12,7 @@ import {
   SESSION_COOKIE,
   SESSION_TTL_MS,
   createSession,
+  destroyOtherSessions,
   destroySession,
   getSessionUser,
   type SessionUser,
@@ -19,10 +20,13 @@ import {
 
 export type AuthEnv = { Variables: { user: SessionUser } }
 
+/** Política de contraseñas: la misma al instalar y al cambiarla. */
+const newPassword = z.string().min(10).max(1024)
 const credentials = z.object({
   username: z.string().trim().min(1).max(64),
-  password: z.string().min(10).max(1024),
+  password: newPassword,
 })
+const passwordBody = z.object({ current: z.string().max(1024), next: newPassword })
 const installBody = credentials.extend({ token: z.string().min(1).max(256) })
 const loginBody = z.object({ username: z.string().max(64), password: z.string().max(1024) })
 
@@ -134,6 +138,28 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
   })
 
   routes.get('/api/me', requireSession(deps), (c) => c.json({ username: c.get('user').username }))
+
+  /**
+   * Cambio de contraseña: cada intento cuenta en el limitador (como el acceso); con la actual
+   * correcta guarda la nueva y cierra todas las demás sesiones, no la de este pedido.
+   */
+  routes.post('/api/account/password', requireSession(deps), async (c) => {
+    const key = `password:${clientIp(c)}`
+    if (!limiter.hit(key)) return c.json({ error: 'too many attempts' }, 429)
+    const body = passwordBody.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'invalid input' }, 400)
+    const user = c.get('user')
+    const row = db.prepare('SELECT password_hash AS passwordHash FROM users WHERE id = ?').get(user.id) as { passwordHash: string } | undefined
+    const ok = row ? await verify(row.passwordHash, body.data.current).catch(() => false) : false
+    if (!ok) return c.json({ error: 'invalid credentials' }, 401)
+    const passwordHash = await hash(body.data.next)
+    db.transaction(() => {
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, user.id)
+      destroyOtherSessions(db, user.id, getCookie(c, SESSION_COOKIE)!)
+    })()
+    limiter.reset(key)
+    return c.json({ ok: true })
+  })
 
   return routes
 }

@@ -164,6 +164,25 @@ export function submissionsApp(deps: Deps): Hono<AuthEnv> {
     return c.json({ items, total, unread })
   })
 
+  /**
+   * Formularios con su bandeja: los que tienen envíos y los definidos en el sitio publicado (aunque
+   * no tengan ninguno), con conteos y el orden de campos de la definición publicada, si la hay.
+   */
+  app.get('/api/submissions/forms', (c) => {
+    const counts = deps.db.prepare('SELECT form, COUNT(*) total, SUM(read = 0) unread FROM submissions GROUP BY form').all() as { form: string; total: number; unread: number }[]
+    const defs = new Map<string, string[]>()
+    const published = deps.store.published()
+    for (const [p, h] of Object.entries(published?.manifest ?? {})) {
+      const m = /^_forms\/([^/]+)\.json$/.exec(p)
+      if (!m || !FORM_NAME.test(m[1]!)) continue
+      const parsed = parseFormDef(deps.store.getBlob(h).toString('utf8'))
+      if ('def' in parsed) defs.set(m[1]!, parsed.def.fields.map((f) => f.name))
+    }
+    const byForm = new Map(counts.map((r) => [r.form, r]))
+    const names = [...new Set([...byForm.keys(), ...defs.keys()])].sort()
+    return c.json(names.map((form) => ({ form, total: byForm.get(form)?.total ?? 0, unread: byForm.get(form)?.unread ?? 0, fields: defs.get(form) ?? [] })))
+  })
+
   app.patch('/api/submissions/:id', async (c) => {
     const id = Number(c.req.param('id'))
     const body = z.object({ read: z.boolean() }).safeParse(await c.req.json().catch(() => null))
