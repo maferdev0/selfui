@@ -4,12 +4,15 @@ import { Settings } from '../src/server/settings.js'
 import type { Deps } from '../src/server/app.js'
 import { ProviderKeys } from '../src/server/llm/keys.js'
 import { ensureInstallToken } from '../src/server/auth/install.js'
+import { VersionStore } from '../src/server/versions/store.js'
 
 export function makeDeps(overrides: Partial<Deps> = {}): Deps {
   const config = loadConfig({ SITE_HOST: 'mafer.dev', DATA_DIR: ':memory:' })
   const db = openDb(':memory:')
   const masterKey = Buffer.alloc(32, 1)
-  return { config, db, settings: new Settings(db), masterKey, keys: new ProviderKeys(db, masterKey), ...overrides }
+  const settings = new Settings(db)
+  const store = new VersionStore(db, ':memory:', settings)
+  return { config, db, settings, masterKey, keys: new ProviderKeys(db, masterKey), store, ...overrides }
 }
 
 /** Instala un usuario en `deps` y devuelve el valor de la cabecera Cookie de su sesión. */

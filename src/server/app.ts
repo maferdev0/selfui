@@ -8,8 +8,9 @@ import type { Settings } from './settings.js'
 import { hostKind } from './host.js'
 import { createAuthRoutes, originGuard } from './auth/routes.js'
 import { createProviderRoutes, type ProviderKeys } from './llm/keys.js'
+import type { VersionStore } from './versions/store.js'
 
-export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys }
+export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys; store: VersionStore }
 
 const PLACEHOLDER = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'site', 'placeholder.html'), 'utf8')
 

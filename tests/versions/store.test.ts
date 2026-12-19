@@ -1,0 +1,190 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { createHash } from 'node:crypto'
+import { openDb } from '../../src/server/db.js'
+import { Settings } from '../../src/server/settings.js'
+import { BranchLimitError, ForkDepthError, VersionStore, type Manifest, type VNode } from '../../src/server/versions/store.js'
+
+let s: VersionStore
+let settings: Settings
+let n = 0
+
+/** Commit con un archivo propio, para que cada nodo tenga contenido distinto. */
+const c = (parentId: string | null, extra: Partial<Parameters<VersionStore['commit']>[0]> = {}): VNode => {
+  n++
+  const manifest: Manifest = { 'index.html': s.putBlob(Buffer.from(`v${n}`)) }
+  return s.commit({ parentId, manifest, summary: `v${n}`, ...extra })
+}
+
+beforeEach(() => {
+  const db = openDb(':memory:')
+  settings = new Settings(db)
+  s = new VersionStore(db, ':memory:', settings)
+})
+
+describe('blobs', () => {
+  it('putBlob es idempotente y devuelve sha256', () => {
+    const data = Buffer.from('hola')
+    const h = s.putBlob(data)
+    expect(h).toBe(createHash('sha256').update(data).digest('hex'))
+    expect(s.putBlob(Buffer.from('hola'))).toBe(h)
+    expect(s.getBlob(h).toString()).toBe('hola')
+  })
+  it('getBlob de hash desconocido o malformado lanza', () => {
+    expect(() => s.getBlob('0'.repeat(64))).toThrow()
+    expect(() => s.getBlob('../../etc/passwd')).toThrow()
+  })
+  it('en disco guarda en blobs/ab/cdef…', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'selfui-'))
+    try {
+      const db = openDb(dir)
+      const disk = new VersionStore(db, dir, new Settings(db))
+      const h = disk.putBlob(Buffer.from('en disco'))
+      const file = join(dir, 'blobs', h.slice(0, 2), h.slice(2))
+      expect(readFileSync(file, 'utf8')).toBe('en disco')
+      expect(disk.putBlob(Buffer.from('en disco'))).toBe(h)
+      expect(disk.getBlob(h).toString()).toBe('en disco')
+      expect(disk.listBlobs()).toEqual([h])
+      disk.deleteBlob(h)
+      expect(existsSync(file)).toBe(false)
+      db.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+})
+
+describe('VersionStore', () => {
+  it('commit encadena y mueve el borrador', () => {
+    expect(s.draft()).toBeNull()
+    const a = c(null)
+    expect(a.id).toMatch(/^[a-z2-7]{12}$/)
+    expect(a.parentId).toBeNull()
+    expect(s.draft()!.id).toBe(a.id)
+    const b = c(a.id, { messageId: 'm1' })
+    expect(b.parentId).toBe(a.id)
+    expect(b.messageId).toBe('m1')
+    expect(s.draft()!.id).toBe(b.id)
+    expect(s.get(b.id)).toEqual(b)
+    expect(b).toMatchObject({ pinned: false, archived: false, hasErrors: false, errors: [], parentPruned: false })
+  })
+  it('commit rechaza padre inexistente y blobs que no existen', () => {
+    expect(() => s.commit({ parentId: 'noexiste1234', manifest: {}, summary: 'x' })).toThrow()
+    expect(() => s.commit({ parentId: null, manifest: { 'a.html': 'f'.repeat(64) }, summary: 'x' })).toThrow()
+    expect(s.tree().nodes).toHaveLength(0)
+  })
+  it('undo y redo vuelven por el mismo hijo aunque haya ramas', () => {
+    const a = c(null), b = c(a.id)
+    s.undo()
+    const b2 = c(a.id)
+    expect(s.draft()!.id).toBe(b2.id)
+    s.goto(b.id)
+    expect(s.undo()!.id).toBe(a.id)
+    expect(s.redo()!.id).toBe(b.id)
+    expect(s.draft()!.id).toBe(b.id)
+  })
+  it('undo en la raíz o sin nodos devuelve null y no mueve', () => {
+    expect(s.undo()).toBeNull()
+    const a = c(null)
+    expect(s.undo()).toBeNull()
+    expect(s.draft()!.id).toBe(a.id)
+  })
+  it('commit desde un nodo con hijos abre rama y no pierde la anterior', () => {
+    const a = c(null), b = c(a.id)
+    const b2 = c(a.id)
+    expect(s.get(b.id)).not.toBeNull()
+    expect(s.tips().map((t) => t.id).sort()).toEqual([b.id, b2.id].sort())
+  })
+  it('redo sin historial devuelve null', () => {
+    expect(s.redo()).toBeNull()
+    c(null)
+    expect(s.redo()).toBeNull()
+  })
+  it('publish rechaza nodos con errores', () => {
+    const a = c(null, { errors: ['plantilla rota'] })
+    expect(a.hasErrors).toBe(true)
+    expect(a.errors).toEqual(['plantilla rota'])
+    expect(() => s.publish(a.id)).toThrow()
+    expect(s.published()).toBeNull()
+    const b = c(a.id)
+    expect(s.publish(b.id).id).toBe(b.id)
+    expect(s.published()!.id).toBe(b.id)
+    expect(() => s.publish('noexiste1234')).toThrow()
+  })
+  it('goto a un id desconocido lanza', () => {
+    expect(() => s.goto('noexiste1234')).toThrow()
+  })
+  it('pin marca y desmarca', () => {
+    const a = c(null)
+    s.pin(a.id, true)
+    expect(s.get(a.id)!.pinned).toBe(true)
+    s.pin(a.id, false)
+    expect(s.get(a.id)!.pinned).toBe(false)
+  })
+  it('diff lista added/removed/changed', () => {
+    const h1 = s.putBlob(Buffer.from('1')), h2 = s.putBlob(Buffer.from('2'))
+    const a = s.commit({ parentId: null, manifest: { 'a.html': h1, 'b.html': h1, 'c.html': h1 }, summary: 'a' })
+    const b = s.commit({ parentId: a.id, manifest: { 'b.html': h2, 'c.html': h1, 'd.html': h1 }, summary: 'b' })
+    expect(s.diff(a.id, b.id)).toEqual({ added: ['d.html'], removed: ['a.html'], changed: ['b.html'] })
+  })
+  it('BranchLimitError al superar maxBranches', () => {
+    settings.set('maxBranches', 2)
+    const a = c(null), b = c(a.id)
+    c(a.id) // segunda rama: tips = 2
+    expect(() => c(a.id)).toThrow(BranchLimitError)
+    expect(() => c(null)).toThrow(BranchLimitError)
+    s.goto(b.id)
+    expect(() => c(b.id)).not.toThrow() // extender una punta no abre rama
+  })
+  it('archiveBranch libera una rama: punta y ancestros exclusivos', () => {
+    settings.set('maxBranches', 2)
+    const a = c(null), b = c(a.id), b1 = c(b.id)
+    const x = c(a.id)
+    s.archiveBranch(b1.id)
+    expect(s.get(b1.id)!.archived).toBe(true)
+    expect(s.get(b.id)!.archived).toBe(true)
+    expect(s.get(a.id)!.archived).toBe(false)
+    expect(s.tips().map((t) => t.id)).toEqual([x.id])
+    expect(() => c(a.id)).not.toThrow()
+  })
+  it('archiveBranch no archiva el borrador', () => {
+    const a = c(null), b = c(a.id)
+    expect(() => s.archiveBranch(b.id)).toThrow()
+    s.undo()
+    s.archiveBranch(b.id)
+    expect(s.get(b.id)!.archived).toBe(true)
+    expect(s.get(a.id)!.archived).toBe(false)
+    expect(s.tips().map((t) => t.id)).toEqual([a.id])
+  })
+  it('forkDepth: tronco 0, rama 1, rama de rama 2', () => {
+    const a = c(null), b = c(a.id), b1 = c(b.id)
+    const x = c(a.id), x1 = c(x.id)
+    const y = c(x.id)
+    expect([a, b, b1].map((v) => s.forkDepth(v.id))).toEqual([0, 0, 0])
+    expect(s.forkDepth(x.id)).toBe(1)
+    expect(s.forkDepth(x1.id)).toBe(1)
+    expect(s.forkDepth(y.id)).toBe(2)
+  })
+  it('ForkDepthError al superar maxForkDepth', () => {
+    settings.set('maxForkDepth', 1)
+    const a = c(null), b = c(a.id)
+    const x = c(a.id) // nivel 1
+    c(x.id) // sigue en nivel 1
+    expect(() => c(x.id)).toThrow(ForkDepthError) // nivel 2
+    expect(() => c(b.id)).not.toThrow()
+  })
+  it('mainLine sigue al borrador tras goto a otra rama', () => {
+    const a = c(null), b = c(a.id), b1 = c(b.id)
+    const x = c(a.id)
+    expect(s.mainLine()).toEqual([a.id, x.id])
+    s.goto(b1.id)
+    expect(s.mainLine()).toEqual([a.id, b.id, b1.id])
+  })
+  it('tree devuelve todos los nodos en orden de creación con punteros', () => {
+    const a = c(null), b = c(a.id)
+    s.publish(a.id)
+    expect(s.tree()).toEqual({ nodes: [s.get(a.id), s.get(b.id)], draftId: b.id, publishedId: a.id })
+  })
+})

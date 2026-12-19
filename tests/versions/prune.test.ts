@@ -1,0 +1,126 @@
+import { describe, it, expect, beforeEach } from 'vitest'
+import { openDb } from '../../src/server/db.js'
+import { Settings } from '../../src/server/settings.js'
+import { VersionStore, type VNode } from '../../src/server/versions/store.js'
+import { prune, prunePreview } from '../../src/server/versions/prune.js'
+
+let s: VersionStore
+let n = 0
+const c = (parentId: string | null): VNode => {
+  n++
+  return s.commit({ parentId, manifest: { 'index.html': s.putBlob(Buffer.from(`v${n}`)) }, summary: `v${n}` })
+}
+const chain = (from: string | null, len: number): VNode[] => {
+  const out: VNode[] = []
+  let parent = from
+  for (let i = 0; i < len; i++) {
+    const v = c(parent)
+    out.push(v)
+    parent = v.id
+  }
+  return out
+}
+
+beforeEach(() => {
+  const db = openDb(':memory:')
+  s = new VersionStore(db, ':memory:', new Settings(db))
+})
+
+describe('prune', () => {
+  it('cadena de 15 con depth 10 elimina 4 y marca parentPruned', () => {
+    const vs = chain(null, 15)
+    const res = prune(s, 10)
+    expect(res.removedNodes).toBe(4)
+    expect(res.removedBlobs).toBe(4)
+    expect(s.tree().nodes.map((v) => v.id)).toEqual(vs.slice(4).map((v) => v.id))
+    const first = s.get(vs[4]!.id)!
+    expect(first.parentId).toBeNull()
+    expect(first.parentPruned).toBe(true)
+    expect(s.get(vs[5]!.id)!.parentPruned).toBe(false)
+    expect(s.mainLine()).toHaveLength(11)
+  })
+  it('no elimina publicado, fijado ni borrador aunque estén lejos', () => {
+    const vs = chain(null, 15)
+    s.publish(vs[0]!.id)
+    s.pin(vs[1]!.id, true)
+    s.goto(vs[2]!.id)
+    expect(prunePreview(s, 10)).toEqual([vs[3]!.id])
+    prune(s, 10)
+    for (const i of [0, 1, 2]) expect(s.get(vs[i]!.id)).not.toBeNull()
+    expect(s.get(vs[3]!.id)).toBeNull()
+    expect(s.get(vs[0]!.id)!.parentPruned).toBe(false)
+    expect(s.get(vs[4]!.id)!.parentPruned).toBe(true)
+  })
+  it('rama que nace de un ancestro podado sobrevive', () => {
+    const vs = chain(null, 15)
+    const branch = chain(vs[1]!.id, 2)
+    const before = s.forkDepth(branch[0]!.id)
+    prune(s, 1)
+    expect(s.get(vs[1]!.id)).toBeNull()
+    expect(s.get(branch[1]!.id)).not.toBeNull()
+    const b0 = s.get(branch[0]!.id)!
+    expect(b0.parentId).toBeNull()
+    expect(b0.parentPruned).toBe(true)
+    expect(s.forkDepth(branch[0]!.id)).toBe(before)
+    expect(before).toBe(1)
+  })
+  it('borra blobs huérfanos y conserva los compartidos', () => {
+    const shared = s.putBlob(Buffer.from('compartido'))
+    const old = s.putBlob(Buffer.from('viejo'))
+    const a = s.commit({ parentId: null, manifest: { 's.css': shared, 'o.html': old }, summary: 'a' })
+    let parent = a.id
+    for (let i = 0; i < 3; i++) parent = s.commit({ parentId: parent, manifest: { 's.css': shared }, summary: `${i}` }).id
+    const res = prune(s, 2)
+    expect(res).toEqual({ removedNodes: 1, removedBlobs: 1 })
+    expect(() => s.getBlob(old)).toThrow()
+    expect(s.getBlob(shared).toString()).toBe('compartido')
+  })
+  it('extraManifests cuentan como referencias vivas', () => {
+    const keep = s.putBlob(Buffer.from('propuesta'))
+    const a = s.commit({ parentId: null, manifest: { 'p.html': keep }, summary: 'a' })
+    chain(a.id, 3)
+    prune(s, 1, () => [{ 'x.html': keep }])
+    expect(s.get(a.id)).toBeNull()
+    expect(s.getBlob(keep).toString()).toBe('propuesta')
+  })
+  it('borra blobs sueltos que ningún manifiesto referencia', () => {
+    c(null)
+    const loose = s.putBlob(Buffer.from('suelto'))
+    expect(prune(s, 10)).toEqual({ removedNodes: 0, removedBlobs: 1 })
+    expect(() => s.getBlob(loose)).toThrow()
+  })
+  it('prunePreview coincide con lo que prune elimina', () => {
+    const vs = chain(null, 12)
+    chain(vs[3]!.id, 2)
+    s.goto(vs[6]!.id)
+    const before = new Set(s.tree().nodes.map((v) => v.id))
+    const preview = prunePreview(s, 3)
+    expect(preview.length).toBeGreaterThan(0)
+    expect(s.tree().nodes).toHaveLength(before.size) // preview no borra nada
+    const res = prune(s, 3)
+    const after = new Set(s.tree().nodes.map((v) => v.id))
+    const gone = [...before].filter((id) => !after.has(id))
+    expect(gone.sort()).toEqual([...preview].sort())
+    expect(res.removedNodes).toBe(preview.length)
+  })
+  it('las ramas archivadas se podan aunque sean puntas', () => {
+    const a = c(null)
+    const b = chain(a.id, 2)
+    c(a.id)
+    s.archiveBranch(b[1]!.id)
+    prune(s, 10)
+    expect(s.get(b[0]!.id)).toBeNull()
+    expect(s.get(b[1]!.id)).toBeNull()
+    expect(s.get(a.id)).not.toBeNull()
+  })
+  it('redo hacia un hijo podado devuelve null', () => {
+    const vs = chain(null, 4)
+    s.goto(vs[1]!.id)
+    s.undo() // vs0.redo = vs1, borrador en vs0
+    s.goto(vs[3]!.id)
+    s.pin(vs[0]!.id, true)
+    prune(s, 1) // quedan vs2, vs3 (y vs0 fijado)
+    s.goto(vs[0]!.id)
+    expect(s.redo()).toBeNull()
+  })
+})
