@@ -435,6 +435,22 @@ describe('buildSystemPrompt', () => {
     for (const w of ['público', 'objetivo', 'referencias', 'tono', 'save_brief']) expect(p).toContain(w)
   })
 
+  it('regla responsiva estructural en todas las etapas y ambos idiomas, sin empujar a una plantilla', () => {
+    for (const stage of ['brief', 'proposals', 'build'] as const) {
+      const es = buildSystemPrompt({ ...base, stage, locale: 'es' })
+      expect(es).toContain('## Sitio responsivo')
+      expect(es).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">')
+      for (const w of ['mobile-first', '320 px', '44 px', 'hover', 'max-width: 100%', 'tablas']) expect(es, w).toContain(w)
+      const en = buildSystemPrompt({ ...base, stage, locale: 'en' })
+      expect(en).toContain('## Responsive site')
+      expect(en).toContain('<meta name="viewport" content="width=device-width, initial-scale=1">')
+      for (const w of ['mobile-first', '320 px', '44 px', 'hover', 'max-width: 100%', 'tables']) expect(en, w).toContain(w)
+    }
+    // Es una restricción, no un estilo: lo dice explícitamente.
+    expect(buildSystemPrompt({ ...base, locale: 'es' })).toMatch(/restricción, no un estilo/)
+    expect(buildSystemPrompt({ ...base, locale: 'en' })).toMatch(/constraint, not a style/)
+  })
+
   it('build sin manual pide save_style_guide primero; inglés disponible', () => {
     expect(buildSystemPrompt({ ...base, styleGuide: null, locale: 'es' })).toMatch(/primera acción es `save_style_guide`/)
     const en = buildSystemPrompt({ ...base, styleGuide: null, locale: 'en' })

@@ -25,6 +25,8 @@ interface Texts {
   stage: Record<Stage, (s: PromptState) => string>
   treeTitle: string
   tree: string[]
+  responsiveTitle: string
+  responsive: string[]
   avoidTitle: string
   avoid: string[]
   stateTitle: string
@@ -92,6 +94,17 @@ const ES: Texts = {
     'Liquid escapa la salida por defecto: `{{ x }}` sale con el HTML escapado. Para el HTML de un campo `richtext` usá `{{ x | raw }}`; nunca uses `raw` con texto que no sea richtext.',
     'La vista previa se sirve en `/preview/<token>/<nodeId>/…` y la muestra la consola; usá siempre rutas absolutas desde la raíz (`/contacto`, `/assets/site.css`) para que funcionen igual en la vista previa y en el sitio.',
     'Un error de plantilla marca la versión con errores y no se puede publicar hasta corregirlo.',
+  ],
+  responsiveTitle: 'Sitio responsivo (vale para propuestas y desarrollo)',
+  responsive: [
+    'Toda página es responsiva y se arma mobile-first: primero el teléfono, después lo que se agrega con `sm:`/`md:`/`lg:` (o `@media (min-width: …)`). Es una restricción, no un estilo: la dirección visual sigue saliendo del brief; no la cambies por un esquema "seguro" de columnas apiladas o tarjetas.',
+    'Cada página que es un documento completo lleva en el `<head>` `<meta name="viewport" content="width=device-width, initial-scale=1">` (si el `<head>` sale de un parcial, ponelo ahí). Sin eso la versión queda con errores y no se puede publicar.',
+    'Anchos y tipografía fluidos (`%`, `fr`, `minmax()`, `clamp()`, `max-w-*` en vez de `w-[1200px]`); nada de anchos fijos que desborden a 320 px; nada de desplazamiento horizontal de la página.',
+    'Imágenes, video, iframes y SVG con `max-width: 100%` y alto automático (o `aspect-ratio`), para que nunca se salgan de su columna.',
+    'La navegación se usa con el pulgar en un teléfono: que entre o se pliegue (un `<details>` o un botón con `aria-expanded`), sin depender de JavaScript para leerla.',
+    'Objetivos táctiles de al menos 44 px de alto y ancho; nada que funcione solo con hover (menús, información o acciones): con el dedo tiene que haber otra forma.',
+    'Tablas y contenido ancho (código, tablas de precios, galerías) se desplazan dentro de su propio contenedor (`overflow-x: auto`) o se reacomodan en filas de rótulo y valor.',
+    'Antes de terminar, revisá cada página a 320–390 px (teléfono), ~768 px (tableta) y ≥ 1280 px (escritorio): textos que no se cortan, nada que se salga, jerarquía que se sostiene.',
   ],
   avoidTitle: 'Qué evitar (estética genérica de IA)',
   avoid: [
@@ -170,6 +183,17 @@ const EN: Texts = {
     'The preview is served at `/preview/<token>/<nodeId>/…` and shown by the console; always use root-absolute paths (`/contact`, `/assets/site.css`) so they work the same in the preview and on the site.',
     'A template error marks the version as having errors and it cannot be published until fixed.',
   ],
+  responsiveTitle: 'Responsive site (applies to proposals and build)',
+  responsive: [
+    'Every page is responsive and built mobile-first: the phone first, then what `sm:`/`md:`/`lg:` (or `@media (min-width: …)`) adds. It is a constraint, not a style: the visual direction still comes from the brief; do not trade it for a "safe" scheme of stacked columns or cards.',
+    'Every page that is a full document has `<meta name="viewport" content="width=device-width, initial-scale=1">` in its `<head>` (if the `<head>` comes from a partial, put it there). Without it the version has errors and cannot be published.',
+    'Fluid widths and type (`%`, `fr`, `minmax()`, `clamp()`, `max-w-*` instead of `w-[1200px]`); no fixed widths that overflow at 320 px; no horizontal scrolling of the page.',
+    'Images, video, iframes and SVG with `max-width: 100%` and automatic height (or `aspect-ratio`), so they never spill out of their column.',
+    'Navigation is usable with a thumb on a phone: it fits or folds (a `<details>` or a button with `aria-expanded`), without needing JavaScript to read it.',
+    'Touch targets at least 44 px tall and wide; nothing that only works on hover (menus, information or actions): a finger needs another way.',
+    'Tables and wide content (code, pricing tables, galleries) scroll inside their own container (`overflow-x: auto`) or reflow into label/value rows.',
+    'Before finishing, check every page at 320–390 px (phone), ~768 px (tablet) and ≥ 1280 px (desktop): no clipped text, nothing spilling out, hierarchy that holds.',
+  ],
   avoidTitle: 'What to avoid (generic AI look)',
   avoid: [
     'Purple or blue-violet gradients and blurry blob backgrounds.',
@@ -214,6 +238,7 @@ export function buildSystemPrompt(s: PromptState): string {
     bullets(t.rules),
     `## ${t.stageTitle}: ${t.stageNames[s.stage]}\n${t.stage[s.stage](s)}`,
     `## ${t.treeTitle}\n${bullets(t.tree)}`,
+    `## ${t.responsiveTitle}\n${bullets(t.responsive)}`,
     `## ${t.avoidTitle}\n${bullets(t.avoid)}`,
     `## ${t.stateTitle}\n${state.join('\n\n')}`,
   ].join('\n\n')
