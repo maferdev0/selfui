@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { Markdown } from '../../src/web/chat/Markdown'
 
-const html = (md: string) => renderToStaticMarkup(<Markdown text={md} copyLabel="Copiar" copiedLabel="Copiado" />)
+const html = (md: string) => renderToStaticMarkup(<Markdown text={md} copyLabel="Copiar" copiedLabel="Copiado" loadImageLabel="Cargar imagen" />)
 
 describe('Markdown', () => {
   it('Markdown no ejecuta HTML crudo', () => {
@@ -30,10 +30,17 @@ describe('Markdown', () => {
     expect(html('```\nnpm i\n```')).toMatch(/<button[^>]*>Copiar<\/button>/)
   })
 
-  it('imágenes solo de adjuntos o https, sin referrer', () => {
-    const ok = html('![a](/api/attachments/abc) ![b](https://img.example/x.png)')
+  it('los adjuntos se ven enseguida; una imagen https no se pide hasta que se active', () => {
+    const ok = html('![a](/api/attachments/abc) ![plano del taller](https://img.example/x.png?d=secreto)')
     expect(ok).toMatch(/<img[^>]*src="\/api\/attachments\/abc"[^>]*referrerPolicy="no-referrer"|<img[^>]*referrerPolicy="no-referrer"[^>]*src="\/api\/attachments\/abc"/i)
-    expect(ok).toMatch(/src="https:\/\/img\.example\/x\.png"/)
+    // Una imagen remota pedida al mostrarse sería un canal para sacar datos: queda un marcador.
+    expect(ok).not.toContain('img.example/x.png')
+    expect(ok).toContain('img.example')
+    expect(ok).toContain('plano del taller')
+    expect(ok).toMatch(/<button[^>]*>Cargar imagen<\/button>/)
+  })
+
+  it('imágenes solo de adjuntos o https', () => {
     const blocked = html('![rastreo](http://tracker.example/p.gif) ![otra](/preview/t/n/x.png)')
     expect(blocked).not.toContain('<img')
     expect(blocked).toContain('rastreo')

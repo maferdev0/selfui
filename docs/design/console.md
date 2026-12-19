@@ -140,8 +140,12 @@ en el proveedor simulado).
   "Usar esta". Por rondas, la más nueva arriba.
 - **Código**: resaltado solo con tinta (peso, cursiva, subrayado fino), nunca colores; el botón
   de copiar vive en una franja propia del bloque.
+- **Imágenes remotas**: una imagen `https:` en el Markdown del asistente no se pide al mostrarse
+  (sería un canal para sacar datos en la URL): queda un marcador con filete de puntos, el host y
+  el texto alternativo, y "Cargar imagen" la trae, una por una y sin recordarlo al recargar; las
+  de `/api/attachments/…` se ven enseguida.
 - **Errores** siempre en la página: avisos con filete de acento junto al compositor, con la acción
-  que corresponde (seguir el turno, elegir modelo, cambiar a un modelo sugerido, reintentar).
+  que corresponde (seguir el turno, elegir modelo, cambiar a un modelo sugerido, reintentar, continuar tras confirmar el brief).
 
 ## Para las pantallas siguientes
 

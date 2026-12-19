@@ -187,7 +187,7 @@ export const Message = memo(function Message({ message, live, node, canAct, onRe
           message.parts.map((p, i) => {
             switch (p.type) {
               case 'text':
-                return p.text ? <Markdown key={i} text={p.text} copyLabel={t('chat.copy')} copiedLabel={t('chat.copied')} /> : null
+                return p.text ? <Markdown key={i} text={p.text} copyLabel={t('chat.copy')} copiedLabel={t('chat.copied')} loadImageLabel={t('chat.loadImage')} /> : null
               case 'reasoning':
                 return p.text ? (
                   <details key={i} className="msg-reasoning">

@@ -11,5 +11,5 @@
     "noEmit": true,
     "types": ["vite/client"]
   },
-  "include": ["src/web/**/*.ts", "src/web/**/*.tsx", "vite.config.ts", "tests/web/sse.test.ts", "tests/web/markdown.test.tsx"]
+  "include": ["src/web/**/*.ts", "src/web/**/*.tsx", "vite.config.ts", "tests/web/sse.test.ts", "tests/web/markdown.test.tsx", "tests/web/markdown.dom.test.tsx", "tests/web/useChat.dom.test.tsx", "tests/web/uploads.dom.test.tsx"]
 }

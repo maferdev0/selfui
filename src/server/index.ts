@@ -12,6 +12,7 @@ import { VersionStore } from './versions/store.js'
 import { LlmRegistry } from './llm/providers.js'
 import { FakeProvider } from './llm/fake.js'
 import { Engine } from './chat/engine.js'
+import { testRoutesEnabled } from './testRoutes.js'
 import { projectRoot, type WebSource } from './console.js'
 
 const config = loadConfig(process.env)
@@ -33,8 +34,7 @@ const web: WebSource = process.env.SELFUI_VITE_URL && !config.production
   : { dir: join(projectRoot(), 'dist', 'web') }
 // Al construirse, el motor marca como detenido cualquier turno que quedó colgado.
 // SOLO PRUEBAS: con el proveedor simulado, las pruebas de punta a punta le dictan el guion por HTTP.
-const testRoutes = process.env.SELFUI_FAKE_LLM === '1' && !config.production
-const app = createApp({ ...base, engine: new Engine(base) }, { web, testRoutes })
+const app = createApp({ ...base, engine: new Engine(base) }, { web, testRoutes: testRoutesEnabled(process.env, config) })
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`selfui escuchando en :${info.port} (sitio ${config.siteHost}, admin ${config.adminHost})`)

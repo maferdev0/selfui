@@ -96,6 +96,7 @@ export const es = {
   'chat.reasoning': 'Razonamiento',
   'chat.copy': 'Copiar',
   'chat.copied': 'Copiado',
+  'chat.loadImage': 'Cargar imagen',
   'chat.action.regenerate': 'Regenerar',
   'chat.action.edit': 'Editar',
   'chat.action.copy': 'Copiar texto',
@@ -130,6 +131,7 @@ export const es = {
   'tool.expand': 'Ver detalle de {name}',
 
   'composer.label': 'Mensaje',
+  'composer.untitled': 'archivo',
   'composer.placeholder': 'Escribí acá. Pegá o soltá imágenes y archivos.',
   'composer.send': 'Enviar',
   'composer.stop': 'Detener',
@@ -180,6 +182,8 @@ export const es = {
   'problem.offline': 'No se pudo hablar con el servidor.',
   'problem.reconnectFailed': 'No se pudo volver a conectar con el turno.',
   'problem.reconnect': 'Reconectar',
+  'problem.briefFollowup': 'El brief quedó confirmado, pero el asistente no pudo seguir.',
+  'problem.briefFollowup.continue': 'Continuar',
   'problem.dismiss': 'Cerrar aviso',
 
   'brief.region': 'Brief para confirmar',

@@ -2,9 +2,17 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Deps } from './app.js'
 import { requireSession, type AuthEnv } from './auth/routes.js'
+import type { Config } from './config.js'
 
 const step = z.union([z.object({ text: z.string() }), z.object({ tool: z.string(), input: z.unknown() }), z.object({ error: z.string() })])
 const scriptBody = z.object({ steps: z.array(step).min(1).max(100), delayMs: z.number().int().min(0).max(2000).optional() })
+
+/**
+ * Si se montan las rutas de prueba: solo con `SELFUI_FAKE_LLM=1` y nunca en producción.
+ */
+export function testRoutesEnabled(env: NodeJS.ProcessEnv, config: Pick<Config, 'production'>): boolean {
+  return env.SELFUI_FAKE_LLM === '1' && !config.production
+}
 
 /**
  * SOLO PRUEBAS DE PUNTA A PUNTA. Guion del proveedor simulado desde el navegador:

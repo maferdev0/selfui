@@ -206,3 +206,46 @@ test('un error del proveedor se muestra tal cual y reintentar lo regenera', asyn
   await expect(transcript().getByRole('article').last()).toContainText('Ahora sí, seguimos.')
   await expect(alert).toHaveCount(0)
 })
+
+test('si se corta la red a mitad del turno, se vuelve a enganchar y el turno termina igual', async () => {
+  const words = Array.from({ length: 40 }, (_, i) => `tramo${i}`).join(' ')
+  await script([{ text: words }], 40)
+  // Estado de cada enganche: 200 = el turno seguía en curso cuando se volvió a pedir.
+  const streams: number[] = []
+  page.on('response', (r) => {
+    if (r.url().endsWith('/api/chat/stream')) streams.push(r.status())
+  })
+  // Corte de red de verdad a mitad del stream del turno (no al pedirlo: así el turno ya empezó en
+  // el servidor). `page.route` + `route.fetch()` no sirve acá: junta el cuerpo entero antes de
+  // devolverlo, o sea, cuando el turno ya terminó. Se envuelve `fetch` una sola vez en la pestaña.
+  await page.evaluate(() => {
+    const original = window.fetch
+    window.fetch = async (input, init) => {
+      const res = await original(input, init)
+      if (String(input) !== '/api/chat/send' || !res.body) return res
+      window.fetch = original
+      const reader = res.body.getReader()
+      let chunks = 0
+      const cut = new ReadableStream<Uint8Array>({
+        async pull(c) {
+          if (chunks++ >= 3) {
+            void reader.cancel()
+            c.error(new TypeError('network down'))
+            return
+          }
+          const { done, value } = await reader.read()
+          if (done) c.close()
+          else c.enqueue(value)
+        },
+      })
+      return new Response(cut, { status: res.status, headers: res.headers })
+    }
+  })
+  await send('Contame algo con pausas.')
+  const last = transcript().getByRole('article').last()
+  await expect(last).toContainText('tramo39', { timeout: 15_000 })
+  expect(streams[0]).toBe(200)
+  await expect(page.getByRole('button', { name: 'Enviar' })).toBeVisible()
+  await expect(page.getByRole('alert')).toHaveCount(0)
+  await expect(last).not.toContainText(/detenido|error/i)
+})

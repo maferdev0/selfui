@@ -97,6 +97,7 @@ export const en: Record<MessageKey, string> = {
   'chat.reasoning': 'Reasoning',
   'chat.copy': 'Copy',
   'chat.copied': 'Copied',
+  'chat.loadImage': 'Load image',
   'chat.action.regenerate': 'Regenerate',
   'chat.action.edit': 'Edit',
   'chat.action.copy': 'Copy text',
@@ -131,6 +132,7 @@ export const en: Record<MessageKey, string> = {
   'tool.expand': 'Show details of {name}',
 
   'composer.label': 'Message',
+  'composer.untitled': 'file',
   'composer.placeholder': 'Write here. Paste or drop images and files.',
   'composer.send': 'Send',
   'composer.stop': 'Stop',
@@ -181,6 +183,8 @@ export const en: Record<MessageKey, string> = {
   'problem.offline': 'Could not reach the server.',
   'problem.reconnectFailed': 'Could not reconnect to the turn.',
   'problem.reconnect': 'Reconnect',
+  'problem.briefFollowup': 'The brief is confirmed, but the assistant could not continue.',
+  'problem.briefFollowup.continue': 'Continue',
   'problem.dismiss': 'Dismiss notice',
 
   'brief.region': 'Brief to confirm',

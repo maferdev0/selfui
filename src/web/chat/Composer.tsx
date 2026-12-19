@@ -25,8 +25,11 @@ export interface Upload {
   xhr?: XMLHttpRequest
 }
 
-/** Adjuntos del próximo mensaje: subida con progreso (XHR), quitar, y lo que el modelo no lee. */
-export function useUploads() {
+/**
+ * Adjuntos del próximo mensaje: subida con progreso (XHR), quitar, y lo que el modelo no lee.
+ * `untitled`: nombre (ya traducido) para un archivo que llega sin nombre.
+ */
+export function useUploads(untitled: string) {
   const [uploads, setUploads] = useState<Upload[]>([])
   const seq = useRef(0)
 
@@ -36,7 +39,7 @@ export function useUploads() {
     (files: Iterable<File>) => {
       for (const file of files) {
         const key = `u${++seq.current}`
-        const name = file.name || 'archivo'
+        const name = file.name || untitled
         if (file.size > MAX_UPLOAD_BYTES) {
           setUploads((list) => [...list, { key, filename: name, size: file.size, progress: 0, status: 'failed', error: 'tooLarge' }])
           continue
@@ -64,7 +67,7 @@ export function useUploads() {
         xhr.send(form)
       }
     },
-    [patch],
+    [patch, untitled],
   )
 
   const remove = useCallback((key: string) => {

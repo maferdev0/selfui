@@ -5,7 +5,10 @@ import type { Brief, ChatEvent, ChatState, Message, Part, Proposal, Stage, VNode
 
 /** Mensajes por página del historial. */
 export const PAGE_SIZE = 50
-/** Esperas entre intentos de volver a engancharse a un turno tras un corte de red. */
+/**
+ * Esperas entre intentos de volver a engancharse a un turno tras un corte de red. Cuentan los
+ * fallos seguidos: un enganche que recibió eventos vuelve a empezar la cuenta.
+ */
 const RECONNECT_DELAYS_MS = [500, 1000, 2000, 4000, 8000]
 
 /**
@@ -21,6 +24,8 @@ export type ChatProblem =
   | { kind: 'compaction_failed' }
   | { kind: 'offline' }
   | { kind: 'reconnect_failed' }
+  /** El brief quedó confirmado pero el turno que sigue no se abrió: falta «continuar». */
+  | { kind: 'brief_followup'; reply: string; cause: ChatProblem['kind'] }
 
 export interface ProposalRound {
   round: number
@@ -222,7 +227,10 @@ export interface UseChat {
   stop: () => Promise<void>
   regenerate: (messageId: string) => Promise<boolean>
   edit: (messageId: string, text: string) => Promise<boolean>
+  /** Confirma el brief y manda `reply` para que el asistente siga; false si algo no se aceptó. */
   confirmBrief: (reply: string) => Promise<boolean>
+  /** Reintenta solo el mensaje que sigue a la confirmación (aviso `brief_followup`). */
+  continueBrief: (reply: string) => Promise<boolean>
   useProposal: (id: string) => Promise<boolean>
   moreProposals: (note?: string) => Promise<boolean>
   discardProposal: (id: string) => Promise<boolean>
@@ -246,7 +254,12 @@ export function stageOf(state: ChatState | null): Stage {
  * La única conversación: historial por páginas, turnos por SSE (propios o enganchados), etapa,
  * brief, propuestas y borrador. Los eventos de texto se juntan y se aplican una vez por cuadro.
  */
-export function useChat(): UseChat {
+export interface UseChatOptions {
+  /** Para pruebas: esperas entre reintentos de enganche. */
+  reconnectDelaysMs?: readonly number[]
+}
+
+export function useChat({ reconnectDelaysMs = RECONNECT_DELAYS_MS }: UseChatOptions = {}): UseChat {
   const [m, dispatch] = useReducer(reducer, initial)
   const runningRef = useRef(false)
   const startedRef = useRef(false)
@@ -313,11 +326,12 @@ export function useChat(): UseChat {
   }, [flush, refreshState, refreshTail])
 
   /**
-   * Lee un stream de turno hasta `done`/`error`. Devuelve true si terminó; false si se cortó la
-   * conexión antes (el turno sigue en el servidor).
+   * Lee un stream de turno hasta `done`/`error`. `done`: terminó; si no, se cortó la conexión antes
+   * (el turno sigue en el servidor) y `received` dice si alcanzó a llegar algún evento.
    */
   const consume = useCallback(
-    async (body: ReadableStream<Uint8Array>, live: 'own' | 'snapshot'): Promise<boolean> => {
+    async (body: ReadableStream<Uint8Array>, live: 'own' | 'snapshot'): Promise<{ done: boolean; received: boolean }> => {
+      let received = false
       holding.current = true
       let tailLoaded = false
       let liveId: string | null = null
@@ -334,6 +348,7 @@ export function useChat(): UseChat {
       const tailPromise = live === 'own' ? loadTail() : null
       try {
         for await (const e of parseSse(body)) {
+          received = true
           if (e.type === 'resync') {
             await loadTail()
             continue
@@ -347,7 +362,7 @@ export function useChat(): UseChat {
               dispatch({ type: 'problem', problem: { kind: 'turn', message: e.message, ...(e.code ? { code: e.code } : {}), messageId } })
             }
             await finish()
-            return true
+            return { done: true, received }
           }
           queue(e)
           if (e.type === 'node') void refreshState()
@@ -361,14 +376,17 @@ export function useChat(): UseChat {
       } finally {
         holding.current = false
       }
-      return false
+      return { done: false, received }
     },
     [finish, flush, queue, refreshProposals, refreshState, refreshTail],
   )
 
-  /** Se engancha al turno en curso (al cargar o tras un corte); reintenta con esperas crecientes. */
+  /**
+   * Se engancha al turno en curso (al cargar o tras un corte); reintenta con esperas crecientes.
+   * Se rinde tras tantos fallos seguidos como esperas haya.
+   */
   const reattach = useCallback(async (): Promise<void> => {
-    for (let attempt = 0; ; attempt++) {
+    for (let failures = 0; ; failures++) {
       try {
         const res = await fetch('/api/chat/stream', { credentials: 'same-origin', headers: { accept: 'text/event-stream' } })
         if (res.status === 204) {
@@ -378,12 +396,14 @@ export function useChat(): UseChat {
         }
         if (res.ok && res.body) {
           dispatch({ type: 'reconnecting', value: false })
-          if (await consume(res.body, 'snapshot')) return
+          const r = await consume(res.body, 'snapshot')
+          if (r.done) return
+          if (r.received) failures = 0
         }
       } catch {
         // sin red: se reintenta
       }
-      if (attempt >= RECONNECT_DELAYS_MS.length) {
+      if (failures >= reconnectDelaysMs.length) {
         dispatch({ type: 'reconnecting', value: false })
         dispatch({ type: 'problem', problem: { kind: 'reconnect_failed' } })
         runningRef.current = false
@@ -391,17 +411,21 @@ export function useChat(): UseChat {
         return
       }
       dispatch({ type: 'reconnecting', value: true })
-      await sleep(RECONNECT_DELAYS_MS[attempt]!)
+      await sleep(reconnectDelaysMs[failures]!)
     }
-  }, [consume, finish])
+  }, [consume, finish, reconnectDelaysMs])
 
-  /** Abre un turno con `open`; true si el servidor lo aceptó. El stream se lee aparte. */
-  const turn = useCallback(
-    async (open: () => Promise<Response>, optimistic?: Message): Promise<boolean> => {
-      if (runningRef.current) {
-        dispatch({ type: 'problem', problem: { kind: 'busy' } })
-        return false
+  /**
+   * Abre un turno con `open`; null si el servidor lo aceptó, o el problema (que también queda a la
+   * vista). El stream se lee aparte.
+   */
+  const openTurn = useCallback(
+    async (open: () => Promise<Response>, optimistic?: Message): Promise<ChatProblem | null> => {
+      const refuse = (problem: ChatProblem) => {
+        dispatch({ type: 'problem', problem })
+        return problem
       }
+      if (runningRef.current) return refuse({ kind: 'busy' })
       runningRef.current = true
       dispatch({ type: 'problem', problem: null })
       dispatch({ type: 'running', running: true })
@@ -411,23 +435,25 @@ export function useChat(): UseChat {
       } catch {
         runningRef.current = false
         dispatch({ type: 'running', running: false })
-        dispatch({ type: 'problem', problem: { kind: 'offline' } })
-        return false
+        return refuse({ kind: 'offline' })
       }
       if (!res.ok || !res.body) {
         runningRef.current = false
         dispatch({ type: 'running', running: false })
-        dispatch({ type: 'problem', problem: await problemFrom(res) })
-        return false
+        return refuse(await problemFrom(res))
       }
       if (optimistic) dispatch({ type: 'optimistic', message: optimistic })
       const body = res.body
       void (async () => {
-        if (!(await consume(body, 'own'))) await reattach()
+        if (!(await consume(body, 'own')).done) await reattach()
       })()
-      return true
+      return null
     },
     [consume, reattach],
+  )
+  const turn = useCallback(
+    async (open: () => Promise<Response>, optimistic?: Message): Promise<boolean> => (await openTurn(open, optimistic)) === null,
+    [openTurn],
   )
 
   const attach = useCallback(async () => {
@@ -458,7 +484,8 @@ export function useChat(): UseChat {
     })()
   }, [attach, turn])
 
-  const send = useCallback(
+  /** Mensaje del usuario (con el optimista en la transcripción); devuelve el problema si no se aceptó. */
+  const sendTurn = useCallback(
     (text: string, attachmentIds: string[]) => {
       const optimistic: Message = {
         id: `local:${Date.now()}`,
@@ -471,10 +498,11 @@ export function useChat(): UseChat {
         createdAt: Date.now(),
         superseded: false,
       }
-      return turn(() => post('/api/chat/send', { text, attachmentIds }), optimistic)
+      return openTurn(() => post('/api/chat/send', { text, attachmentIds }), optimistic)
     },
-    [turn],
+    [openTurn],
   )
+  const send = useCallback(async (text: string, attachmentIds: string[]) => (await sendTurn(text, attachmentIds)) === null, [sendTurn])
 
   const stop = useCallback(async () => {
     await post('/api/chat/stop').catch(() => {})
@@ -501,14 +529,27 @@ export function useChat(): UseChat {
     }
   }, [])
 
+  /**
+   * El mensaje que sigue a la confirmación. Si no se acepta (ocupado, sin modelo, sin red…) el brief
+   * ya quedó confirmado: el aviso ofrece «continuar» en lugar de dejar la conversación en silencio.
+   */
+  const continueBrief = useCallback(
+    async (reply: string) => {
+      const problem = await sendTurn(reply, [])
+      if (problem) dispatch({ type: 'problem', problem: { kind: 'brief_followup', reply, cause: problem.kind } })
+      return problem === null
+    },
+    [sendTurn],
+  )
+
   const confirmBrief = useCallback(
     async (reply: string) => {
       const ok = await action(() => api('/api/chat/brief/confirm', { method: 'POST' }))
       await Promise.all([refreshState(), refreshProposals()])
       // Confirmar es la respuesta del usuario: el asistente sigue, ya en la etapa de propuestas.
-      return ok ? send(reply, []) : false
+      return ok ? continueBrief(reply) : false
     },
-    [action, refreshProposals, refreshState, send],
+    [action, continueBrief, refreshProposals, refreshState],
   )
 
   const discardProposal = useCallback(
@@ -557,6 +598,7 @@ export function useChat(): UseChat {
       regenerate,
       edit,
       confirmBrief,
+      continueBrief,
       useProposal,
       moreProposals,
       discardProposal,
@@ -566,6 +608,6 @@ export function useChat(): UseChat {
       attach,
       dismissProblem,
     }),
-    [m, send, stop, regenerate, edit, confirmBrief, useProposal, moreProposals, discardProposal, redesign, compact, loadOlder, attach, dismissProblem],
+    [m, send, stop, regenerate, edit, confirmBrief, continueBrief, useProposal, moreProposals, discardProposal, redesign, compact, loadOlder, attach, dismissProblem],
   )
 }

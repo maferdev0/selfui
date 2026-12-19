@@ -1167,6 +1167,40 @@
     font-size: var(--text-meta);
     color: var(--ink-3);
   }
+  /* Imagen https sin cargar: marcador con filete de puntos, host y alt; se carga al pedirlo. */
+  .md-img-remote {
+    display: inline-flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 4px 10px;
+    max-width: 100%;
+    padding: 6px 10px;
+    border: var(--hairline) dashed var(--rule);
+    font-family: var(--font-mono);
+    font-size: var(--text-meta);
+    color: var(--ink-3);
+  }
+  .md-img-host {
+    color: var(--ink-2);
+    overflow-wrap: anywhere;
+  }
+  .md-img-alt {
+    font-family: var(--font-text);
+    font-style: italic;
+  }
+  .md-img-load {
+    font-family: var(--font-mono);
+    font-size: var(--text-micro);
+    letter-spacing: var(--tracking-mono-caps);
+    text-transform: uppercase;
+    color: var(--ink);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .md-img-load:hover {
+    text-decoration-thickness: 2px;
+  }
   .md-code {
     position: relative;
     min-width: 0;
@@ -1717,6 +1751,11 @@
   }
   .chat-problem .btn {
     justify-self: start;
+  }
+  .chat-problem-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
   .chat-problem-close {
     align-self: start;

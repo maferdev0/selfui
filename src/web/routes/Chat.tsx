@@ -45,7 +45,7 @@ export function Chat({ settings, onLogout }: { settings: SettingsView; onLogout:
   const t = useT()
   const chat = useChat()
   const models = useModels()
-  const uploads = useUploads()
+  const uploads = useUploads(t('composer.untitled'))
   const composer = useRef<ComposerHandle>(null)
   const modelSelect = useRef<HTMLSelectElement>(null)
   const desk = useRef<HTMLDivElement>(null)
@@ -334,6 +334,25 @@ function ProblemNotice({ problem, chat, models, onPickModel }: { problem: ChatPr
       break
     case 'offline':
       body = <p>{t('problem.offline')}</p>
+      break
+    case 'brief_followup':
+      // El brief ya está confirmado: solo falta el mensaje que hace seguir al asistente.
+      body = (
+        <>
+          <p>{t('problem.briefFollowup')}</p>
+          {problem.cause === 'no_model' ? <p>{t('problem.noModel')}</p> : problem.cause === 'busy' ? <p>{t('problem.busy')}</p> : null}
+          <div className="chat-problem-actions">
+            <Button size="sm" variant="secondary" onClick={() => void chat.continueBrief(problem.reply)}>
+              {t('problem.briefFollowup.continue')}
+            </Button>
+            {problem.cause === 'no_model' ? (
+              <Button size="sm" variant="quiet" onClick={onPickModel}>
+                {t('problem.noModel.pick')}
+              </Button>
+            ) : null}
+          </div>
+        </>
+      )
       break
     case 'reconnect_failed':
       body = (

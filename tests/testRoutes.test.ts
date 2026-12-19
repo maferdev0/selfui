@@ -1,6 +1,8 @@
 import { describe, it, expect } from 'vitest'
 import { generateText } from 'ai'
 import { createApp } from '../src/server/app.js'
+import { testRoutesEnabled } from '../src/server/testRoutes.js'
+import { loadConfig } from '../src/server/config.js'
 import { LlmRegistry } from '../src/server/llm/providers.js'
 import { makeDeps, loginAs } from './helpers.js'
 
@@ -45,5 +47,16 @@ describe('/api/_test/fake-script (solo pruebas de punta a punta)', () => {
     const { app, cookie } = await setup({ testRoutes: true })
     const r = await app.request('/api/_test/fake-script', { method: 'POST', headers: { host: 'mafer.dev', cookie, 'content-type': 'application/json' }, body: '{"steps":[]}' })
     expect(r.status).toBe(404)
+  })
+})
+
+describe('testRoutesEnabled (guarda de index.ts)', () => {
+  const dev = loadConfig({ SITE_HOST: 'mafer.dev' })
+  const prod = loadConfig({ SITE_HOST: 'mafer.dev', NODE_ENV: 'production' })
+  it('solo con SELFUI_FAKE_LLM=1 y fuera de producción', () => {
+    expect(testRoutesEnabled({ SELFUI_FAKE_LLM: '1' }, prod)).toBe(false)
+    expect(testRoutesEnabled({ SELFUI_FAKE_LLM: '1' }, dev)).toBe(true)
+    expect(testRoutesEnabled({}, dev)).toBe(false)
+    expect(testRoutesEnabled({ SELFUI_FAKE_LLM: 'true' }, dev)).toBe(false)
   })
 })
