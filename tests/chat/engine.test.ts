@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { makeDeps } from '../helpers.js'
 import { commitSite } from '../site/util.js'
 import type { Deps } from '../../src/server/app.js'
@@ -6,7 +6,7 @@ import { Engine, BusyError, NoModelError, ConflictError } from '../../src/server
 import type { ChatEvent } from '../../src/server/chat/messages.js'
 import { buildSystemPrompt } from '../../src/server/chat/prompt.js'
 import { FakeProvider } from '../../src/server/llm/fake.js'
-import { activeStagings } from '../../src/server/tree/staging.js'
+import { activeStagings, Staging } from '../../src/server/tree/staging.js'
 
 let deps: Deps
 let engine: Engine
@@ -441,7 +441,7 @@ describe('ronda de correcciones', () => {
     expect(engine.running).toBeNull()
   })
 
-  it('borrador movido durante el turno: el resultado queda como rama desde la base y se avisa', async () => {
+  it('borrador movido durante el turno: el resultado sigue desde la base sin hablar de rama y se avisa', async () => {
     toBuild()
     await buildTurn({ 'a.html': 'a' }, 'A')
     const n1 = deps.store.draft()!
@@ -460,11 +460,51 @@ describe('ronda de correcciones', () => {
     expect(engine.isRunning()).toBe(false)
     expect(node!.parentId).toBe(n2.id)
     expect(deps.store.draft()!.id).toBe(n1.id)
-    expect(systemTexts().some((t) => t.includes(`se guardó como una rama desde el nodo ${n2.id}`))).toBe(true)
+    const note = `El resultado de este turno sigue desde el nodo ${n2.id} (versión ${node!.id}); el borrador queda en el nodo ${n1.id}, donde el usuario lo movió durante el turno.`
+    expect(systemTexts().some((t) => t.includes(note))).toBe(true)
+    expect(systemTexts().some((t) => t.includes('rama'))).toBe(false)
     fake.script([{ text: 'ok' }])
     await collect(engine.send({ text: 'seguimos', attachmentIds: [] }))
-    expect(lastPrompt()).toContain(`se guardó como una rama desde el nodo ${n2.id}`)
+    expect(lastPrompt()).toContain(note)
     expect(lastPrompt()).not.toContain('El borrador ahora está')
+  })
+
+  it('borrador movido durante el turno desde una base que ya tenía hijos: se avisa como rama', async () => {
+    toBuild()
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B')
+    const n2 = deps.store.draft()!
+    deps.store.goto(n1.id)
+    fake.script([{ tool: 'write_file', input: { path: 'c.html', content: 'c' } }, { text: 'Listo.' }])
+    fake.script([{ text: 'C' }])
+    let node: Extract<ChatEvent, { type: 'node' }>['node'] | null = null
+    for await (const e of engine.send({ text: 'agregá c', attachmentIds: [] })) {
+      if (e.type === 'tool-end') deps.store.goto(n2.id)
+      if (e.type === 'node') node = e.node
+    }
+    expect(node!.parentId).toBe(n1.id)
+    expect(deps.store.draft()!.id).toBe(n2.id)
+    expect(systemTexts().some((t) => t.includes(`se guardó como una rama desde el nodo ${n1.id} (versión ${node!.id})`))).toBe(true)
+  })
+
+  it('si calcular los cambios descartados falla, el turno igual se cierra y libera el área', async () => {
+    toBuild()
+    const spy = vi.spyOn(Staging.prototype, 'manifest').mockImplementation(() => {
+      throw new Error('manifiesto roto')
+    })
+    try {
+      fake.script([{ tool: 'write_file', input: { path: 'a.html', content: 'a' } }, { text: 'Listo.' }])
+      const events = await collect(engine.send({ text: 'agregá a', attachmentIds: [] }))
+      expect(events.at(-1)).toMatchObject({ type: 'error', message: 'manifiesto roto' })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(engine.isRunning()).toBe(false)
+    expect(engine.conversation.state().runningMessageId).toBeNull()
+    expect(lastAssistant()).toMatchObject({ status: 'error', nodeId: null })
+    expect(activeStagings()).toEqual([])
+    expect(deps.store.tree().nodes).toEqual([])
   })
 
   it('tras regenerar no aparece una nota de movimiento con un nodo viejo', async () => {

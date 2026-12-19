@@ -74,6 +74,7 @@ interface NoteTexts {
   errors: (id: string, errors: string[]) => string
   discarded: (files: string) => string
   branched: (base: string, node: string, draft: string) => string
+  continued: (base: string, node: string, draft: string) => string
   root: string
   opening: string
   none: string
@@ -90,6 +91,8 @@ const NOTES: Record<Locale, NoteTexts> = {
     discarded: (files) => `El turno anterior se interrumpió; sus cambios no se guardaron: ${files}. El borrador no los tiene.`,
     branched: (base, node, draft) =>
       `El resultado de este turno se guardó como una rama desde el nodo ${base} (versión ${node}) porque el borrador se movió durante el turno; el borrador sigue en el nodo ${draft}.`,
+    continued: (base, node, draft) =>
+      `El resultado de este turno sigue desde el nodo ${base} (versión ${node}); el borrador queda en el nodo ${draft}, donde el usuario lo movió durante el turno.`,
     root: 'inicial',
     opening:
       'La conversación empieza ahora. Escribí vos el primer mensaje: presentate en una línea y empezá el brief con la primera pregunta.',
@@ -106,6 +109,8 @@ const NOTES: Record<Locale, NoteTexts> = {
     discarded: (files) => `The previous turn was interrupted; its changes were not saved: ${files}. The draft does not have them.`,
     branched: (base, node, draft) =>
       `This turn's result was saved as a branch from node ${base} (version ${node}) because the draft moved during the turn; the draft stays at node ${draft}.`,
+    continued: (base, node, draft) =>
+      `This turn's result continues from node ${base} (version ${node}); the draft stays at node ${draft}, where the user moved it during the turn.`,
     root: 'initial',
     opening: 'The conversation starts now. You write the first message: introduce yourself in one line and start the brief with the first question.',
     none: 'none',
@@ -386,6 +391,7 @@ export class Engine {
         // Nodo, mensaje y borrador en una sola transacción: nunca un nodo junto a un mensaje fallido.
         const node = this.deps.db.transaction(() => {
           const current = store.draft()?.id ?? null
+          const baseHadChildren = store.tree().nodes.some((v) => v.parentId === (base?.id ?? null))
           const created = store.commit({ parentId: base?.id ?? null, manifest: fin.manifest, summary, messageId: turn.messageId, errors: fin.errors })
           this.messages.update(turn.messageId, { parts, status: 'complete', nodeId: created.id })
           if (current !== turn.startDraftId && current !== null) {
@@ -393,7 +399,8 @@ export class Engine {
             store.goto(current)
             this.conversation.setLastDraft(current)
             const t = NOTES[this.locale]
-            this.messages.insert({ role: 'system', parts: [{ type: 'text', text: t.branched(base?.id ?? t.root, created.id, current) }], status: 'complete' })
+            const text = baseHadChildren ? t.branched(base?.id ?? t.root, created.id, current) : t.continued(base?.id ?? t.root, created.id, current)
+            this.messages.insert({ role: 'system', parts: [{ type: 'text', text }], status: 'complete' })
           } else {
             this.conversation.setLastDraft(created.id)
           }
@@ -404,8 +411,13 @@ export class Engine {
       status = 'complete'
       final = { type: 'done', messageId: turn.messageId }
     } catch (e) {
-      if (staging?.dirty()) discarded = changedFiles(base?.manifest ?? {}, staging.manifest())
-      staging?.discard()
+      try {
+        if (staging?.dirty()) discarded = changedFiles(base?.manifest ?? {}, staging.manifest())
+      } catch {
+        // Sin la lista no hay nota de descartados, pero el cierre del turno no se saltea.
+      } finally {
+        staging?.discard()
+      }
       if (signal.aborted) {
         status = 'aborted'
         final = { type: 'error', message: NOTES[this.locale].stopped, code: 'aborted' }
