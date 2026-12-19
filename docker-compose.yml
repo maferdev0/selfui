@@ -15,7 +15,8 @@ services:
       ADMIN_HOST: ${ADMIN_HOST:-}
       # Clave maestra (openssl rand -hex 32). No cambiarla nunca después del primer arranque.
       SELFUI_SECRET: ${SELFUI_SECRET:?}
-      # Proxies delante del contenedor: Traefik de Coolify = 1; sumá uno por cada proxy más (CDN).
+      # Proxies delante del contenedor: con el Traefik de Coolify, 1. Para 2 (CDN delante), Traefik
+      # tiene que confiar en los rangos de la CDN (forwardedHeaders.trustedIPs): ver README.
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
     volumes:
       - selfui-data:/data

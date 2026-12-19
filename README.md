@@ -19,7 +19,7 @@ el público cambia solo cuando vos publicás una versión desde la consola.
    [La clave de instalación](#la-clave-de-instalación)).
 7. Abrí `https://admin.<dominio>`, pegá la clave y creá tu usuario y contraseña. Después la
    consola pide al menos una clave de proveedor (OpenAI, Anthropic o Google), el modelo para la
-   conversación, el nombre del sitio y el idioma.
+   conversación, el nombre del sitio y el idioma por defecto de la consola.
 8. Conversá: el asistente arma el brief, vos lo confirmás, elegís una de las propuestas, seguís
    pidiendo cambios y, cuando una versión te convence, la publicás. Hasta entonces el dominio
    público muestra una página "En construcción".
@@ -69,8 +69,10 @@ openssl rand -hex 32
 ```
 
 No la cambies nunca después del primer arranque: las claves de proveedores guardadas se cifraron
-con ella y con otra ya no se pueden leer (habría que volver a cargarlas en Ajustes). Guardala
-también fuera de Coolify.
+con ella y con otra ya no se pueden leer (habría que volver a cargarlas en Ajustes). Cambiarla
+también invalida los enlaces de vista previa abiertos, y los envíos de formularios que lleguen
+después guardan la IP con otro hash, que ya no se puede comparar con el de los envíos anteriores.
+Guardala también fuera de Coolify.
 
 `TRUST_PROXY_HOPS` define de dónde sale la IP del visitante para los límites de intentos (acceso,
 clave de instalación y envíos de formularios). Cada proxy agrega a la derecha de
@@ -78,11 +80,27 @@ clave de instalación y envíos de formularios). Cada proxy agrega a la derecha 
 `TRUST_PROXY_HOPS` contando desde la derecha, e ignora lo que haya escrito el propio visitante a
 la izquierda.
 
-- `1`: solo el proxy de Coolify (Traefik) delante. Es el caso normal.
-- `2`: hay otro proxy delante de Coolify, por ejemplo una CDN como Cloudflare con el proxy
-  activado. Si no lo subís, todos los visitantes comparten la IP de la CDN y, con eso, un mismo
-  cupo de intentos.
+- `1`: el valor recomendado. Con el proxy de Coolify (Traefik) delante es la IP de quien se
+  conectó a Traefik.
 - `0`: no hay proxy; vale la dirección de la conexión y `X-Forwarded-For` se ignora.
+- `2`: solo si hay una CDN delante de Coolify (por ejemplo Cloudflare con el proxy activado)
+  **y** configuraste el Traefik de Coolify para confiar en ella.
+
+Por qué `2` necesita esa configuración: tal como lo genera Coolify, Traefik no tiene
+`forwardedHeaders.trustedIPs` ni `forwardedHeaders.insecure`, así que descarta el
+`X-Forwarded-For` que le llega y manda uno nuevo con una sola entrada: la dirección de quien se le
+conectó. Detrás de una CDN esa dirección es la del nodo de la CDN.
+
+- Con `1` y una CDN sin configurar, el cupo de intentos es por nodo de la CDN: grueso (los
+  visitantes que entran por el mismo nodo lo comparten), pero nadie lo puede eludir.
+- Con `2` y una CDN sin configurar, el encabezado tiene una sola entrada, selfui usa la dirección
+  de la conexión (la del propio Traefik) y **todos** los visitantes comparten un cupo: con 5
+  intentos fallidos cualquiera te deja sin poder entrar durante 15 minutos. No lo hagas.
+- Para usar `2`, agregá en la configuración del proxy de Coolify los rangos de IP de la CDN en
+  `--entrypoints.http.forwardedHeaders.trustedIPs` y `--entrypoints.https.forwardedHeaders.trustedIPs`
+  (no uses `forwardedHeaders.insecure`). Además, que la CDN sea el único camino al servidor (por
+  ejemplo, con un firewall que solo deje entrar sus rangos): los pedidos que llegan directo no
+  vienen de una IP de confianza y comparten un mismo cupo.
 
 Va de 0 a 5; un valor fuera de rango hace que el proceso no arranque.
 
