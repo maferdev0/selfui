@@ -4,6 +4,7 @@ import { z } from 'zod'
 import { createApp } from '../../src/server/app.js'
 import { LlmRegistry, getProvider, listAllModels, providerFor } from '../../src/server/llm/providers.js'
 import { FakeProvider } from '../../src/server/llm/fake.js'
+import { ProviderKeys } from '../../src/server/llm/keys.js'
 import { makeDeps, loginAs } from '../helpers.js'
 
 const ADMIN = 'admin.mafer.dev'
@@ -295,6 +296,17 @@ describe('rutas de modelos', () => {
     const body = (await res.json()) as { models: { ref: string; hidden: boolean }[]; current: string | null; effort: string }
     expect(body.models.map((m) => m.ref)).toEqual(['fake:basic'])
     expect(body).toMatchObject({ current: null, effort: 'medium' })
+  })
+
+  it('tras cambiar SELFUI_SECRET, una clave que no se descifra no tumba GET /api/models', async () => {
+    deps.keys.set('openai', 'sk-vieja-0000')
+    // Lo mismo que deja una clave maestra nueva: el texto cifrado ya no abre con la actual.
+    const other = new ProviderKeys(deps.db, Buffer.alloc(32, 9))
+    other.set('anthropic', 'sk-ant-vieja-1111')
+    const res = await call('GET', '/api/models')
+    expect(res.status).toBe(200)
+    expect(((await res.json()) as { models: { ref: string }[] }).models.map((m) => m.ref)).toEqual(['fake:basic'])
+    expect(getProvider(deps, 'anthropic')).toBeNull()
   })
 
   it('PUT current con ref inexistente → 400', async () => {

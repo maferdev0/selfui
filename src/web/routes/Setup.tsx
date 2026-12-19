@@ -200,7 +200,15 @@ export function ProviderTable({ providers, fake, onChanged }: { providers: Provi
               <th scope="row">
                 {PROVIDER_NAMES[p.id]}
               </th>
-              <td>{p.configured ? <Stamp tone="ok">{t('setup.status.set')}</Stamp> : <Stamp tone="muted">{t('setup.status.unset')}</Stamp>}</td>
+              <td>
+                {p.unreadable ? (
+                  <Stamp tone="error">{t('setup.status.unreadable')}</Stamp>
+                ) : p.configured ? (
+                  <Stamp tone="ok">{t('setup.status.set')}</Stamp>
+                ) : (
+                  <Stamp tone="muted">{t('setup.status.unset')}</Stamp>
+                )}
+              </td>
               <td className="meta">{p.configured && p.last4 ? `····${p.last4}` : '—'}</td>
               <td>
                 {editing === p.id ? null : p.configured ? (

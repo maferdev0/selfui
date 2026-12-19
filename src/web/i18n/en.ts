@@ -52,6 +52,7 @@ export const en: Record<MessageKey, string> = {
   'setup.col.key': 'Key',
   'setup.status.set': 'Saved',
   'setup.status.unset': 'No key',
+  'setup.status.unreadable': 'Unreadable: enter it again',
   'setup.status.test': 'Testing',
   'setup.key.label': '{provider} key',
   'setup.key.save': 'Save',

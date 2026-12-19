@@ -89,6 +89,8 @@ export interface ProviderStatus {
   id: 'anthropic' | 'openai' | 'google'
   configured: boolean
   last4: string | null
+  /** Guardada con otra `SELFUI_SECRET`: no se puede leer, hay que cargarla de nuevo. */
+  unreadable?: boolean
 }
 export interface ModelEntry {
   ref: string

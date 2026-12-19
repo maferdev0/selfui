@@ -51,6 +51,7 @@ export const es = {
   'setup.col.key': 'Clave',
   'setup.status.set': 'Guardada',
   'setup.status.unset': 'Sin clave',
+  'setup.status.unreadable': 'Ilegible: cargala de nuevo',
   'setup.status.test': 'Pruebas',
   'setup.key.label': 'Clave de {provider}',
   'setup.key.save': 'Guardar',

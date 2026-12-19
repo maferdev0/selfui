@@ -25,19 +25,32 @@ export class ProviderKeys {
       .run(id, encrypt(this.masterKey, apiKey), apiKey.slice(-4), Date.now())
   }
 
+  /** La clave en claro; null si no hay o si no se puede descifrar (se cifró con otra `SELFUI_SECRET`). */
   get(id: ProviderId): string | null {
     const row = this.db.prepare('SELECT ciphertext FROM provider_keys WHERE id = ?').get(id) as { ciphertext: string } | undefined
-    return row ? decrypt(this.masterKey, row.ciphertext) : null
+    return row ? this.open(row.ciphertext) : null
+  }
+
+  private open(ciphertext: string): string | null {
+    try {
+      return decrypt(this.masterKey, ciphertext)
+    } catch {
+      return null
+    }
   }
 
   remove(id: ProviderId): void {
     this.db.prepare('DELETE FROM provider_keys WHERE id = ?').run(id)
   }
 
-  list(): { id: ProviderId; configured: boolean; last4: string | null }[] {
-    const rows = this.db.prepare('SELECT id, last4 FROM provider_keys').all() as { id: string; last4: string }[]
-    const byId = new Map(rows.map((r) => [r.id, r.last4]))
-    return PROVIDER_IDS.map((id) => ({ id, configured: byId.has(id), last4: byId.get(id) ?? null }))
+  /** Estado de cada proveedor, sin la clave. `unreadable`: guardada pero no se descifra; hay que cargarla de nuevo. */
+  list(): { id: ProviderId; configured: boolean; last4: string | null; unreadable: boolean }[] {
+    const rows = this.db.prepare('SELECT id, last4, ciphertext FROM provider_keys').all() as { id: string; last4: string; ciphertext: string }[]
+    const byId = new Map(rows.map((r) => [r.id, r]))
+    return PROVIDER_IDS.map((id) => {
+      const r = byId.get(id)
+      return { id, configured: r !== undefined, last4: r?.last4 ?? null, unreadable: r !== undefined && this.open(r.ciphertext) === null }
+    })
   }
 }
 

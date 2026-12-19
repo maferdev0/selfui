@@ -69,7 +69,8 @@ openssl rand -hex 32
 ```
 
 No la cambies nunca después del primer arranque: las claves de proveedores guardadas se cifraron
-con ella y con otra ya no se pueden leer (habría que volver a cargarlas en Ajustes). Cambiarla
+con ella y con otra ya no se pueden leer: Ajustes las marca como ilegibles y hay que volver a
+cargarlas (los modelos de los demás proveedores siguen disponibles mientras tanto). Cambiarla
 también invalida los enlaces de vista previa abiertos, y los envíos de formularios que lleguen
 después guardan la IP con otro hash, que ya no se puede comparar con el de los envíos anteriores.
 Guardala también fuera de Coolify.
