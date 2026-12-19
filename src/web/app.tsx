@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react'
-import { api, type AuthState, type SettingsView } from './api'
+import { api, onSessionExpired, type AuthState, type SettingsView } from './api'
 import { I18nProvider, useT, type Locale } from './i18n'
 import { Install } from './routes/Install'
 import { Login } from './routes/Login'
@@ -17,6 +17,10 @@ type Screen = { kind: 'loading' } | { kind: 'offline' } | { kind: 'install' } | 
 export function App() {
   const [screen, setScreen] = useState<Screen>({ kind: 'loading' })
   const [locale, setLocale] = useState<Locale>('es')
+  // La sesión venció o se revocó a mitad de uso: se pide el acceso encima de lo que había, sin
+  // desmontar la consola (el mensaje a medio escribir y los adjuntos siguen ahí al volver).
+  const [expired, setExpired] = useState(false)
+  useEffect(() => onSessionExpired(() => setExpired(true)), [])
 
   const refresh = useCallback(async () => {
     try {
@@ -37,17 +41,23 @@ export function App() {
   }, [refresh])
 
   const done = () => void refresh()
+  const relogged = () => {
+    setExpired(false)
+    void refresh()
+  }
   return (
     <I18nProvider fallback={locale}>
       {screen.kind === 'loading' ? <Loading /> : null}
       {screen.kind === 'offline' ? <Offline onRetry={done} /> : null}
       {screen.kind === 'install' ? <Install onDone={done} /> : null}
-      {screen.kind === 'login' ? <Login onDone={done} /> : null}
-      {screen.kind === 'setup' ? <Setup onDone={done} /> : null}
+      {screen.kind === 'login' || (expired && (screen.kind === 'setup' || screen.kind === 'ready')) ? <Login onDone={relogged} /> : null}
+      {screen.kind === 'setup' && !expired ? <Setup onDone={done} /> : null}
       {screen.kind === 'ready' ? (
-        <Suspense fallback={<Loading />}>
-          <Console settings={screen.settings} onLogout={done} onSettingsChanged={done} />
-        </Suspense>
+        <div style={{ display: expired ? 'none' : 'contents' }} inert={expired}>
+          <Suspense fallback={<Loading />}>
+            <Console settings={screen.settings} onLogout={done} onSettingsChanged={done} />
+          </Suspense>
+        </div>
       ) : null}
     </I18nProvider>
   )

@@ -17,6 +17,30 @@ export class ApiError extends Error {
 
 export type ApiInit = Omit<RequestInit, 'body'> & { body?: BodyInit | null; json?: unknown }
 
+/** Quién se entera de que la sesión venció (la app muestra el acceso sin desmontar la consola). */
+const expiredListeners = new Set<() => void>()
+export function onSessionExpired(fn: () => void): () => void {
+  expiredListeners.add(fn)
+  return () => void expiredListeners.delete(fn)
+}
+
+/**
+ * `fetch` a la API de la consola que avisa si la sesión venció o se revocó: un 401 con
+ * `{ error: 'unauthorized' }`, el de las rutas con sesión. Los 401 de credenciales (acceso,
+ * contraseña) llevan otro código y no cuentan. Todo pedido con sesión pasa por acá.
+ */
+export async function sessionFetch(input: string, init?: RequestInit): Promise<Response> {
+  const res = await fetch(input, init)
+  if (res.status === 401) {
+    const body = (await res
+      .clone()
+      .json()
+      .catch(() => null)) as { error?: unknown } | null
+    if (body?.error === 'unauthorized') for (const fn of [...expiredListeners]) fn()
+  }
+  return res
+}
+
 /**
  * Pedido a la API de la consola (mismo origen, con la cookie de sesión). `json` se manda como
  * cuerpo JSON. Devuelve el cuerpo JSON (o undefined si no hay) y lanza `ApiError` si no es 2xx.
@@ -26,7 +50,7 @@ export async function api<T>(path: string, init: ApiInit = {}): Promise<T> {
   const h = new Headers(headers)
   if (json !== undefined) h.set('content-type', 'application/json')
   h.set('accept', 'application/json')
-  const res = await fetch(path, {
+  const res = await sessionFetch(path, {
     credentials: 'same-origin',
     ...rest,
     headers: h,

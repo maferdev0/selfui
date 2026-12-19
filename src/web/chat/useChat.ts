@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef } from 'react'
-import { api, ApiError } from '../api'
+import { api, ApiError, sessionFetch } from '../api'
 import { parseSse } from './sse'
 import type { Brief, ChatEvent, ChatState, Message, Part, Proposal, Stage, VNode } from './types'
 
@@ -199,7 +199,7 @@ async function problemFrom(res: Response): Promise<ChatProblem> {
 }
 
 const post = (path: string, json?: unknown): Promise<Response> =>
-  fetch(path, {
+  sessionFetch(path, {
     method: 'POST',
     credentials: 'same-origin',
     headers: { accept: 'text/event-stream, application/json', ...(json !== undefined ? { 'content-type': 'application/json' } : {}) },
@@ -394,7 +394,7 @@ export function useChat({ reconnectDelaysMs = RECONNECT_DELAYS_MS }: UseChatOpti
     let failures = 0
     for (;;) {
       try {
-        const res = await fetch('/api/chat/stream', { credentials: 'same-origin', headers: { accept: 'text/event-stream' } })
+        const res = await sessionFetch('/api/chat/stream', { credentials: 'same-origin', headers: { accept: 'text/event-stream' } })
         if (res.status === 204) {
           dispatch({ type: 'reconnecting', value: false })
           await finish()
