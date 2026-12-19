@@ -3,7 +3,7 @@ import { useT } from '../i18n'
 import { Button } from '../ui/Button'
 import { TextField } from '../ui/Field'
 import { Stamp } from '../ui/Stamp'
-import { PREVIEW_FRAME, usePreviewToken } from './PreviewPane'
+import { DeviceChoice, DeviceFrame, PREVIEW_FRAME, usePreviewToken, type Device } from './PreviewPane'
 import type { Proposal } from './types'
 import type { ProposalRound } from './useChat'
 
@@ -11,10 +11,24 @@ import type { ProposalRound } from './useChat'
 const THUMB_WIDTH = 1280
 const THUMB_HEIGHT = 800
 
-/** La propuesta en su iframe propio, reducida a escala para caber en el cuadro. */
-function ProposalFrame({ proposal, large }: { proposal: Proposal; large: boolean }) {
+/** La propuesta en su iframe propio: miniatura en la hoja de contactos o, agrandada, usable. */
+function ProposalFrame({ proposal, large, device }: { proposal: Proposal; large: boolean; device: Device }) {
   const t = useT()
   const token = usePreviewToken('proposal', proposal.id)
+  if (large) {
+    // Agrandada: se usa como la vista previa, al ancho del dispositivo elegido.
+    return (
+      <div className="thumb" data-large>
+        <DeviceFrame device={device} src={token ? `/proposal/${token}/${encodeURIComponent(proposal.id)}/` : undefined} title={t('proposals.frame', { title: proposal.title })} frameKey={proposal.id} />
+      </div>
+    )
+  }
+  return <ProposalThumb proposal={proposal} token={token} />
+}
+
+/** Miniatura: dibujada a 1280 px y reducida al cuadro; no se usa (sin foco ni puntero). */
+function ProposalThumb({ proposal, token }: { proposal: Proposal; token: string | null }) {
+  const t = useT()
   const box = useRef<HTMLDivElement>(null)
   const [scale, setScale] = useState(0.3)
   useEffect(() => {
@@ -25,13 +39,13 @@ function ProposalFrame({ proposal, large }: { proposal: Proposal; large: boolean
     return () => ro.disconnect()
   }, [])
   return (
-    <div ref={box} className="thumb" data-large={large || undefined}>
+    <div ref={box} className="thumb">
       {token ? (
         <iframe
           src={`/proposal/${token}/${encodeURIComponent(proposal.id)}/`}
           title={t('proposals.frame', { title: proposal.title })}
-          tabIndex={large ? 0 : -1}
-          style={{ width: THUMB_WIDTH, height: large ? undefined : THUMB_HEIGHT, transform: large ? undefined : `scale(${scale})` }}
+          tabIndex={-1}
+          style={{ width: THUMB_WIDTH, height: THUMB_HEIGHT, transform: `scale(${scale})` }}
           {...PREVIEW_FRAME}
         />
       ) : null}
@@ -39,13 +53,31 @@ function ProposalFrame({ proposal, large }: { proposal: Proposal; large: boolean
   )
 }
 
-function ProposalItem({ proposal, running, onUse, onDiscard, onEnlarge, large }: { proposal: Proposal; running: boolean; onUse: () => void; onDiscard: () => void; onEnlarge: () => void; large: boolean }) {
+function ProposalItem({
+  proposal,
+  running,
+  onUse,
+  onDiscard,
+  onEnlarge,
+  large,
+  device,
+  onDevice,
+}: {
+  proposal: Proposal
+  running: boolean
+  onUse: () => void
+  onDiscard: () => void
+  onEnlarge: () => void
+  large: boolean
+  device: Device
+  onDevice: (d: Device) => void
+}) {
   const t = useT()
   const titleId = useId()
   const usable = proposal.errors.length === 0
   return (
     <article className="proposal" aria-labelledby={titleId} data-used={proposal.used || undefined}>
-      <ProposalFrame proposal={proposal} large={large} />
+      <ProposalFrame proposal={proposal} large={large} device={device} />
       <div className="proposal-head">
         <h3 id={titleId} className="proposal-title">
           {proposal.title}
@@ -87,6 +119,7 @@ function ProposalItem({ proposal, running, onUse, onDiscard, onEnlarge, large }:
             {t('proposals.discard')}
           </Button>
         ) : null}
+        {large ? <DeviceChoice name="proposal-device" value={device} onChange={onDevice} /> : null}
       </div>
     </article>
   )
@@ -109,6 +142,7 @@ export function ProposalGallery({ rounds, running, onUse, onMore, onDiscard }: P
   const headingId = useId()
   const [note, setNote] = useState('')
   const [enlarged, setEnlarged] = useState<string | null>(null)
+  const [device, setDevice] = useState<Device>('desktop')
   const total = rounds.reduce((n, r) => n + r.proposals.length, 0)
   const ordered = [...rounds].sort((a, b) => b.round - a.round)
 
@@ -139,6 +173,8 @@ export function ProposalGallery({ rounds, running, onUse, onMore, onDiscard }: P
                   proposal={p}
                   running={running}
                   large={enlarged === p.id}
+                  device={device}
+                  onDevice={setDevice}
                   onUse={() => onUse(p.id)}
                   onDiscard={() => onDiscard(p.id)}
                   onEnlarge={() => setEnlarged((cur) => (cur === p.id ? null : p.id))}

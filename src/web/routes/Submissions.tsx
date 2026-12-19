@@ -151,7 +151,7 @@ export function Submissions() {
           </div>
           <p className="meta">{t('submissions.untrusted')}</p>
           <div className="table-scroll">
-            <table className="table ledger">
+            <table className="table ledger ledger-stack">
               <thead>
                 <tr>
                   <th scope="col">{t('submissions.col.date')}</th>
@@ -176,16 +176,16 @@ export function Submissions() {
                 ) : null}
                 {(data?.items ?? []).map((s) => (
                   <tr key={s.id} data-read={s.read ? 'yes' : 'no'}>
-                    <th scope="row" className="mono">
+                    <th scope="row" className="mono" data-label={t('submissions.col.date')}>
                       {new Date(s.createdAt).toLocaleString(locale)}
                     </th>
-                    <td>{s.read ? <Stamp tone="muted">{t('submissions.read')}</Stamp> : <Stamp tone="draft">{t('submissions.new')}</Stamp>}</td>
+                    <td data-label={t('submissions.col.state')}>{s.read ? <Stamp tone="muted">{t('submissions.read')}</Stamp> : <Stamp tone="draft">{t('submissions.new')}</Stamp>}</td>
                     {columns.map((c) => (
-                      <td key={c} className="ledger-text">
+                      <td key={c} className="ledger-text" data-label={c}>
                         {plain(s.data[c], yes, no)}
                       </td>
                     ))}
-                    <td>
+                    <td className="ledger-actions">
                       <span className="inline-flex gap-4">
                         <Button variant="quiet" onClick={() => void setRead(s, !s.read)}>
                           {s.read ? t('submissions.markUnread') : t('submissions.markRead')}

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useT } from '../i18n'
 import { Button } from '../ui/Button'
+import { NARROW, useMedia } from '../ui/breakpoints'
 import { Compare } from '../versions/Compare'
 import { PruneDialog } from '../versions/dialogs'
 import { layoutTree } from '../versions/layout'
@@ -70,6 +71,16 @@ export function Versions({ versions, running, onPublish }: { versions: UseVersio
   const [compare, setCompare] = useState<[string, string] | null>(null)
   const [prunePreview, setPrunePreview] = useState<{ depth: number; count: number } | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
+  const side = useRef<HTMLDivElement>(null)
+  // Angosto: el árbol o la versión elegida, uno por vez. Al elegir, el foco va al panel; al cerrarlo, vuelve a la fila.
+  const narrow = useMedia(NARROW)
+  const [focusSide, setFocusSide] = useState(0)
+  useEffect(() => {
+    if (focusSide > 0) side.current?.querySelector<HTMLElement>('h2')?.focus()
+  }, [focusSide])
+  const backToTree = () => {
+    if (narrow) requestAnimationFrame(() => scroller.current?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus())
+  }
 
   const layout = useMemo(
     () => (tree ? layoutTree(tree.nodes, tree.mainLine, expanded, { redoPath: tree.redoPath, showArchived }) : { rows: [], edges: [], lanes: 0 }),
@@ -90,6 +101,7 @@ export function Versions({ versions, running, onPublish }: { versions: UseVersio
   }, [tree])
 
   const select = (id: string) => {
+    if (narrow) setFocusSide((n) => n + 1)
     if (compareFrom && id !== compareFrom) {
       setCompare([compareFrom, id])
       setCompareFrom(null)
@@ -117,7 +129,7 @@ export function Versions({ versions, running, onPublish }: { versions: UseVersio
   const archivedCount = tree.nodes.filter((n) => n.archived).length
 
   return (
-    <div className="versions-screen" data-mode={compare ? 'compare' : selected ? 'panel' : 'tree'}>
+    <div className="versions-screen" data-mode={compareFrom ? 'pick' : compare ? 'compare' : selected ? 'panel' : 'tree'}>
       <div className="ticket">
         <span className="ticket-label">{t('nav.versions')}</span>
         <span className="meta">
@@ -148,9 +160,14 @@ export function Versions({ versions, running, onPublish }: { versions: UseVersio
             <Tree layout={layout} byId={byId} draftId={tree.draftId} publishedId={tree.publishedId} selectedId={compare ? null : selected} scrollRoot={scroller} onSelect={select} onToggle={toggle} />
           )}
         </div>
-        <div className="versions-side">
+        <div ref={side} className="versions-side">
           {compare ? (
-            <Compare a={compare[0]} b={compare[1]} versions={versions} onClose={() => setCompare(null)} />
+            <Compare
+              a={compare[0]}
+              b={compare[1]}
+              versions={versions}
+              onClose={() => setCompare(null)}
+            />
           ) : selected ? (
             <NodePanel
               key={selected}
@@ -161,8 +178,12 @@ export function Versions({ versions, running, onPublish }: { versions: UseVersio
               onCompare={(id) => {
                 setCompareFrom(id)
                 setCompare(null)
+                backToTree()
               }}
-              onClose={() => setSelected(null)}
+              onClose={() => {
+                setSelected(null)
+                backToTree()
+              }}
             />
           ) : (
             <div className="pane-sheet">

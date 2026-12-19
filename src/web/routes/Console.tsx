@@ -65,6 +65,19 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
   // Reintento de un cambio de contenido rechazado por el máximo de ramas (gana al del chat).
   const [contentRetry, setContentRetry] = useState<(() => Promise<void>) | null>(null)
   const openHistorySettings = useCallback(() => go('settings', HISTORY_ANCHOR), [go])
+  // En un teléfono las secciones van en un menú que se abre con un botón (en ancho, siempre a la vista).
+  const [menuOpen, setMenuOpen] = useState(false)
+  useEffect(() => setMenuOpen(false), [screen])
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return
+      setMenuOpen(false)
+      document.getElementById('console-menu-toggle')?.focus()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [menuOpen])
 
   const logout = async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
@@ -102,6 +115,7 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
   const link = (s: Screen) => (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
     e.preventDefault()
+    setMenuOpen(false)
     go(s)
   }
   const publishNode = publishId ? (versions.byId.get(publishId) ?? null) : null
@@ -109,15 +123,29 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
   return (
     <div className="console-shell">
       <div className="console-top">
-        <header className="masthead">
+        <header className="masthead console-masthead" data-menu={menuOpen ? 'open' : undefined}>
           <span className="wordmark">
             <RegMark />
-            {t('app.name')}
+            <span className="wordmark-text">{t('app.name')}</span>
           </span>
           <span className="masthead-meta">
             {t('app.console')} · {location.host}
           </span>
-          <nav className="console-nav" aria-label={t('nav.label')}>
+          <button
+            type="button"
+            id="console-menu-toggle"
+            className="console-menu-toggle"
+            aria-expanded={menuOpen}
+            aria-controls="console-nav"
+            onClick={() => setMenuOpen((o) => !o)}
+          >
+            <span className="sr-only">{t('nav.label')}: </span>
+            {t(`nav.${screen}`)}
+            <span className="console-menu-caret" aria-hidden="true">
+              {menuOpen ? '▴' : '▾'}
+            </span>
+          </button>
+          <nav id="console-nav" className="console-nav" aria-label={t('nav.label')}>
             {SCREENS.map((s) => (
               <a key={s} href={PATHS[s]} aria-current={screen === s ? 'page' : undefined} onClick={link(s)}>
                 {t(`nav.${s}`)}

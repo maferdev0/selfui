@@ -51,7 +51,11 @@
   .sheet {
     display: grid;
     grid-template-rows: auto 1fr auto;
+    grid-template-columns: minmax(0, 1fr);
+    min-height: 100vh;
     min-height: 100dvh;
+    /* Con viewport-fit=cover el papel llega a los bordes; el contenido respeta la muesca. */
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   .masthead {
     display: flex;
@@ -589,6 +593,8 @@
   /* ── Diálogo ── */
   .dialog {
     width: min(32rem, calc(100vw - 2rem));
+    /* Cabe en la pantalla: el cuerpo se desplaza y el pie (los botones) queda siempre a la vista. */
+    max-height: calc(100dvh - 2rem - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     padding: 0;
     border: var(--hairline) solid var(--ink);
     border-radius: var(--radius);
@@ -606,11 +612,20 @@
     padding: var(--space-3) var(--space-4);
     border-bottom: var(--hairline) solid var(--ink);
   }
+  .dialog[open] {
+    display: flex;
+    flex-direction: column;
+  }
   .dialog-body {
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
     padding: var(--space-4);
   }
   .dialog-foot {
     display: flex;
+    flex-wrap: wrap;
     justify-content: flex-end;
     gap: var(--space-2);
     padding: var(--space-3) var(--space-4);
@@ -630,8 +645,11 @@
   .console-shell {
     display: grid;
     grid-template-rows: auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(0, 1fr);
+    height: 100vh;
     height: 100dvh;
     overflow: hidden;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   .console-nav {
     display: flex;
@@ -693,6 +711,7 @@
   }
   .chat-screen {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
   }
@@ -856,10 +875,12 @@
   .chat-desk[data-resizing] iframe {
     pointer-events: none;
   }
+  /* Columna: búsqueda, transcripción (lo que sobra), avisos y compositor. Flex y no grid: lo que se
+     oculta (la búsqueda en angosto) no corre a los demás de renglón. */
   .chat-column {
     position: relative;
-    display: grid;
-    grid-template-rows: auto minmax(0, 1fr) auto auto auto;
+    display: flex;
+    flex-direction: column;
     min-height: 0;
     background-image: linear-gradient(to bottom, var(--grid) 1px, transparent 1px);
     background-size: 100% 24px;
@@ -892,18 +913,6 @@
     overflow: auto;
     background: var(--paper-sunken);
   }
-  @media (max-width: 900px) {
-    .chat-desk {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr) minmax(0, 42%);
-    }
-    .chat-separator {
-      display: none;
-    }
-    .chat-pane {
-      border-top: var(--hairline) solid var(--ink);
-    }
-  }
 
   .stamp .id {
     text-transform: none;
@@ -921,7 +930,11 @@
   }
 
   /* ── Transcripción ── */
+  .chat-column > :not(.transcript) {
+    flex: none;
+  }
   .transcript {
+    flex: 1 1 0;
     min-height: 0;
     overflow-y: auto;
     overscroll-behavior: contain;
@@ -1028,9 +1041,11 @@
   .msg-foot .btn-quiet {
     font-size: var(--text-meta);
   }
-  /* Las acciones de cada mensaje aparecen al pasar o al llegar con el teclado. */
-  .msg:not(:hover, :focus-within) .msg-foot .btn-quiet {
-    opacity: 0;
+  /* Las acciones de cada mensaje aparecen al pasar o al llegar con el teclado; con el dedo, siempre. */
+  @media (hover: hover) and (pointer: fine) {
+    .msg:not(:hover, :focus-within) .msg-foot .btn-quiet {
+      opacity: 0;
+    }
   }
   .msg-foot .btn-quiet {
     transition: opacity var(--dur-fast) var(--ease);
@@ -1570,14 +1585,19 @@
     pointer-events: none;
     background: #fff;
   }
+  /* Agrandada: el cuadro es el lugar de la vista previa (dispositivo a escala, ver .preview-fit). */
   .thumb[data-large] {
     aspect-ratio: auto;
-    height: min(70vh, 48rem);
+    height: min(70dvh, 48rem);
+    border: 0;
+    background: transparent;
+    overflow: visible;
   }
-  .thumb[data-large] iframe {
-    width: 100% !important;
-    height: 100%;
-    pointer-events: auto;
+  .thumb[data-large]::after {
+    display: none;
+  }
+  .thumb[data-large] .preview-fit {
+    inset: 0;
   }
   .proposal-head {
     display: flex;
@@ -1666,29 +1686,42 @@
     margin: var(--space-3) var(--space-5) 0;
   }
   .preview-stage {
-    display: flex;
+    position: relative;
     flex: 1;
+    min-height: 18rem;
+  }
+  /* Lugar medido para el dispositivo: el iframe va al ancho del dispositivo y, si no entra, a escala. */
+  .preview-fit {
+    position: absolute;
+    inset: var(--space-5) var(--space-5) calc(var(--space-5) + 1.25rem);
+    display: flex;
     justify-content: center;
-    min-height: 0;
-    padding: var(--space-5);
+    align-items: flex-start;
   }
   .preview-frame {
     position: relative;
-    flex: 1;
-    max-width: 100%;
-    min-height: 24rem;
+    flex: none;
+    box-sizing: content-box;
     border: var(--hairline) solid var(--ink);
     background: #fff;
   }
-  .preview-stage[data-device='mobile'] .preview-frame {
-    flex: 0 0 390px;
-    max-height: 844px;
-  }
   .preview-frame iframe {
     display: block;
-    width: 100%;
-    height: 100%;
     border: 0;
+    transform-origin: 0 0;
+    background: #fff;
+  }
+  /* Escala anotada al pie, como en una prueba reducida. */
+  .preview-scale {
+    position: absolute;
+    top: calc(100% + 4px);
+    right: 0;
+    font-family: var(--font-mono);
+    font-size: var(--text-micro);
+    letter-spacing: var(--tracking-mono-caps);
+    text-transform: uppercase;
+    color: var(--ink-3);
+    white-space: nowrap;
   }
 
   /* ── Compositor ── */
@@ -1855,6 +1888,7 @@
   /* ══ Versiones: pruebas sucesivas de un pliego ═══════════════════════════════════════ */
   .versions-screen {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
   }
@@ -1879,17 +1913,6 @@
     min-height: 0;
     overflow: auto;
     background: var(--paper-sunken);
-  }
-  @media (max-width: 900px) {
-    .versions-desk,
-    .versions-screen[data-mode='compare'] .versions-desk {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr) minmax(0, 50%);
-    }
-    .versions-tree-col {
-      border-right: 0;
-      border-bottom: var(--hairline) solid var(--ink);
-    }
   }
   .vpick {
     position: sticky;
@@ -2445,6 +2468,7 @@
   /* Boleta arriba; mesa en dos: índice con filete de tinta y la hoja con la retícula. */
   .work-screen {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     min-height: 0;
   }
@@ -2474,21 +2498,6 @@
     gap: var(--space-5);
     max-width: 72rem;
     padding: var(--space-6) var(--space-7) var(--space-8);
-  }
-  @media (max-width: 900px) {
-    .work-desk[data-index='yes'] {
-      grid-template-columns: minmax(0, 1fr);
-      grid-template-rows: auto minmax(0, 1fr);
-    }
-    .work-index-col {
-      max-height: 12rem;
-      padding: var(--space-3) 0;
-      border-right: 0;
-      border-bottom: var(--hairline) solid var(--ink);
-    }
-    .work-sheet {
-      padding: var(--space-5) var(--space-4) var(--space-7);
-    }
   }
   .work-index-label {
     padding: 0 var(--space-5) var(--space-2);
@@ -2649,7 +2658,7 @@
   /* Editor de una entrada: dentro de la fila, en dos columnas; los textos largos ocupan el ancho. */
   .entry-editor {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr));
     gap: var(--space-4) var(--space-5);
   }
   .entry-wide,
@@ -2680,7 +2689,7 @@
 
   /* Archivo: el texto tal cual, en mono, con filete; nunca interpretado. */
   .file-text {
-    max-height: 70vh;
+    max-height: 70dvh;
     overflow: auto;
     padding: var(--space-3) var(--space-4);
     border: var(--hairline) solid var(--rule-strong);
@@ -2704,7 +2713,658 @@
   .file-image img {
     display: block;
     max-width: 100%;
-    max-height: 60vh;
+    max-height: 60dvh;
+  }
+  /* ══ Responsive ══════════════════════════════════════════════════════════════════════ */
+  /*
+   * Cortes (los mismos que `ui/breakpoints.ts`; ver «Responsive» en docs/design/console.md):
+   *   1360 px  la cabecera de la consola deja de mostrar el host
+   *   1100 px  las secciones bajan a un renglón propio bajo la cabecera
+   *    900 px  NARROW: chat en pestañas, Versiones de a un panel, índices como tira
+   *    640 px  PHONE: secciones en un menú, transcripción y tablas en una columna
+   *   (pointer: coarse)  objetivos de 44 × 44 y nada que dependa del hover
+   */
+
+  /* Cabecera de la consola: un renglón en ancho; nunca más ancha que la pantalla. */
+  .console-masthead {
+    flex-wrap: nowrap;
+    min-width: 0;
+  }
+  .console-masthead .wordmark,
+  .console-masthead .console-nav,
+  .console-masthead .header-actions,
+  .console-masthead > .btn {
+    flex: none;
+  }
+  .console-masthead .chat-site {
+    flex: 0 1 auto;
+  }
+  .header-draft,
+  .header-actions .btn {
+    white-space: nowrap;
+  }
+  .console-menu-toggle {
+    display: none;
+    align-items: center;
+    gap: 6px;
+    min-height: var(--control-h);
+    padding: 0 var(--space-2);
+    font-size: var(--text-micro);
+    font-weight: 600;
+    font-stretch: var(--wdth-condensed);
+    letter-spacing: var(--tracking-caps);
+    text-transform: uppercase;
+    color: var(--ink);
+    cursor: pointer;
+  }
+  .console-menu-toggle[aria-expanded='true'] {
+    box-shadow: inset 0 -3px 0 var(--accent);
+  }
+  .console-menu-caret {
+    font-size: 0.7rem;
+  }
+  .narrow-only {
+    display: none;
+  }
+  @media (max-width: 1360px) {
+    .console-masthead .masthead-meta {
+      display: none;
+    }
+  }
+  @media (max-width: 1100px) {
+    .console-masthead {
+      flex-wrap: wrap;
+      row-gap: 0;
+    }
+    /* Las secciones en su propio renglón, de borde a borde, con el filete de tinta arriba. */
+    .console-masthead .console-nav {
+      order: 10;
+      flex-basis: calc(100% + 2 * var(--space-5));
+      margin: var(--space-3) calc(-1 * var(--space-5)) calc(-1 * var(--space-3));
+      border-left: 0;
+      border-top: var(--hairline) solid var(--rule);
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .console-masthead .console-nav a {
+      flex: none;
+      min-height: 40px;
+    }
+    .console-masthead .console-nav a:first-child {
+      padding-left: var(--space-5);
+    }
+    .console-masthead .chat-site {
+      flex: 1 1 0;
+    }
+    .console-masthead .slug-spacer {
+      display: none;
+    }
+  }
+
+  /* Chat en angosto: una barra con las dos pestañas (conversación · panel), el estado y buscar. */
+  .chat-switch {
+    display: none;
+  }
+  .chat-tabs {
+    display: flex;
+    align-self: stretch;
+  }
+  .chat-tab,
+  .chat-search-toggle {
+    display: inline-flex;
+    align-items: center;
+    min-height: 40px;
+    padding: 0 var(--space-3);
+    font-size: var(--text-micro);
+    font-weight: 600;
+    font-stretch: var(--wdth-condensed);
+    letter-spacing: var(--tracking-caps);
+    text-transform: uppercase;
+    color: var(--ink-2);
+    cursor: pointer;
+  }
+  .chat-tab {
+    border-right: var(--hairline) solid var(--rule);
+  }
+  .chat-tab:first-child {
+    padding-left: var(--space-4);
+  }
+  .chat-tab[aria-selected='true'] {
+    color: var(--ink);
+    box-shadow: inset 0 -3px 0 var(--accent);
+  }
+  .chat-tab:focus-visible,
+  .chat-search-toggle:focus-visible {
+    outline-offset: -2px;
+  }
+  .chat-switch-status {
+    display: inline-flex;
+    align-items: center;
+    padding-left: var(--space-3);
+  }
+  .chat-search-toggle {
+    margin-left: auto;
+    padding-right: var(--space-4);
+    text-decoration: underline;
+    text-decoration-color: var(--rule-strong);
+    text-underline-offset: 3px;
+  }
+  .chat-search-toggle[aria-expanded='true'] {
+    color: var(--ink);
+    text-decoration-color: var(--ink);
+  }
+  @media (max-width: 900px) {
+    .chat-screen {
+      grid-template-rows: auto auto minmax(0, 1fr);
+    }
+    .chat-switch {
+      display: flex;
+      align-items: stretch;
+      border-bottom: var(--hairline) solid var(--ink);
+      background: var(--paper);
+    }
+    .chat-desk {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+    }
+    .chat-separator,
+    .chat-desk[data-view='conversation'] .chat-pane,
+    .chat-desk[data-view='pane'] .chat-column {
+      display: none;
+    }
+    .chat-search:not([data-open]) {
+      display: none;
+    }
+    .chat-search,
+    .chat-reconnecting {
+      padding-left: var(--space-4);
+      padding-right: var(--space-4);
+    }
+    .chat-search-input {
+      max-width: none;
+    }
+    .composer {
+      padding: var(--space-2) var(--space-4) var(--space-3);
+    }
+    .chat-problem,
+    .console-notice {
+      margin-left: var(--space-4);
+      margin-right: var(--space-4);
+    }
+    .preview-bar {
+      padding: 6px var(--space-4);
+    }
+    .preview-bar .meta {
+      flex: 1 1 10rem;
+      max-width: 100%;
+    }
+    .preview-bar .slug-spacer {
+      display: none;
+    }
+    .preview-errors {
+      margin: var(--space-3) var(--space-4) 0;
+    }
+
+    /* Versiones: el árbol o la versión elegida, de a uno; «← Árbol» vuelve. */
+    .versions-desk,
+    .versions-screen[data-mode='compare'] .versions-desk {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+    }
+    .versions-tree-col {
+      border-right: 0;
+    }
+    .versions-screen:is([data-mode='tree'], [data-mode='pick']) .versions-side,
+    .versions-screen:is([data-mode='panel'], [data-mode='compare']) .versions-tree-col {
+      display: none;
+    }
+    .wide-only {
+      display: none;
+    }
+    .narrow-only {
+      display: inline;
+    }
+    .vcompare-sides {
+      grid-template-columns: minmax(0, 1fr);
+      padding: var(--space-3) var(--space-4) 0;
+    }
+    .vdiff {
+      grid-template-columns: minmax(0, 1fr);
+      margin: var(--space-4);
+    }
+    .vpanel-head {
+      padding: 6px var(--space-4);
+    }
+    .vpanel-meta,
+    .vpanel-actions,
+    .vpanel-note,
+    .vpanel-bar {
+      padding-left: var(--space-4);
+      padding-right: var(--space-4);
+    }
+    .vpanel-preview,
+    .vpanel-errors {
+      margin-left: var(--space-4);
+      margin-right: var(--space-4);
+    }
+    .vpanel-preview {
+      min-height: 60dvh;
+    }
+    .vpanel-files {
+      padding: 0 var(--space-4) var(--space-5);
+    }
+    .vpanel-files ul {
+      columns: 1;
+    }
+    .vpick {
+      flex-wrap: wrap;
+      padding: var(--space-2) var(--space-4);
+    }
+
+    /* Pantallas de trabajo: el índice es una tira que se desplaza a lo ancho sobre la hoja. */
+    .work-desk[data-index='yes'] {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+    .work-index-col {
+      padding: 0;
+      overflow: visible;
+      border-right: 0;
+      border-bottom: var(--hairline) solid var(--ink);
+    }
+    .work-index-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .work-index {
+      display: flex;
+      overflow-x: auto;
+      border-top: 0;
+      scroll-snap-type: x proximity;
+      overscroll-behavior-x: contain;
+    }
+    .work-index li {
+      flex: none;
+      max-width: 16rem;
+      scroll-snap-align: start;
+    }
+    .work-index button {
+      height: 100%;
+      padding: 6px var(--space-4);
+      border-bottom: 0;
+      border-right: var(--hairline) solid var(--rule);
+    }
+    .work-index button[aria-current='true'] {
+      box-shadow: inset 0 -3px 0 var(--accent);
+    }
+    .file-index .work-index-title {
+      white-space: nowrap;
+    }
+    .work-sheet {
+      padding: var(--space-5) var(--space-4) var(--space-7);
+    }
+    .work-screen .ticket,
+    .versions-screen .ticket,
+    .chat-screen .ticket {
+      padding-left: var(--space-4);
+      padding-right: var(--space-4);
+    }
+  }
+
+  /* Teléfono. */
+  @media (max-width: 640px) {
+    .masthead {
+      gap: var(--space-2) var(--space-3);
+      padding: var(--space-2) var(--space-4);
+    }
+    .wordmark {
+      font-size: 1.125rem;
+    }
+    .masthead-meta {
+      overflow-wrap: anywhere;
+    }
+    .title {
+      font-size: clamp(1.75rem, 1.1rem + 3.5vw, var(--text-h1));
+    }
+    .console-masthead .chat-site {
+      padding-left: var(--space-3);
+      font-size: var(--text-ui);
+    }
+    .console-menu-toggle {
+      display: inline-flex;
+      flex: none;
+    }
+    /* Secciones en un menú que se abre bajo la cabecera, en dos columnas de renglones. */
+    .console-masthead .console-nav {
+      display: none;
+      order: 8;
+      flex-basis: calc(100% + 2 * var(--space-4));
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      margin: var(--space-2) calc(-1 * var(--space-4)) calc(-1 * var(--space-2));
+      border-top: var(--hairline) solid var(--ink);
+      overflow: visible;
+    }
+    .console-masthead[data-menu='open'] .console-nav {
+      display: grid;
+    }
+    .console-masthead .console-nav a,
+    .console-masthead .console-nav a:first-child {
+      min-height: 48px;
+      padding: 0 var(--space-4);
+      border-bottom: var(--hairline) solid var(--rule);
+      font-size: var(--text-ui);
+    }
+    .console-masthead .console-nav a[aria-current='page'] {
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    /* Deshacer, rehacer, el borrador y publicar en un segundo renglón; deshacer y rehacer, solo la flecha. */
+    .console-masthead .header-actions {
+      order: 9;
+      flex: 1 1 100%;
+      justify-content: flex-start;
+      padding-top: var(--space-1);
+      border-top: var(--hairline) solid var(--rule);
+      margin: var(--space-1) calc(-1 * var(--space-4)) 0;
+      padding-left: var(--space-4);
+      padding-right: var(--space-4);
+    }
+    .header-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .header-actions .btn-quiet {
+      min-width: 44px;
+      font-size: 1.1rem;
+      text-decoration: none;
+    }
+    .console-masthead .header-actions > :last-child {
+      margin-left: auto;
+    }
+    .console-shell .slug {
+      padding: 0 var(--space-4);
+    }
+    .console-shell .slug > span:not(.slug-spacer) {
+      display: none;
+    }
+
+    /* La boleta del chat (etapa, modelo, acciones) en un solo renglón que se desplaza a lo ancho. */
+    .chat-screen .ticket {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: thin;
+      overscroll-behavior-x: contain;
+    }
+    .chat-screen .ticket > *,
+    .chat-screen .ticket .ticket-group,
+    .chat-screen .ticket .ticket-actions {
+      flex: none;
+      flex-wrap: nowrap;
+    }
+    .ticket .slug-spacer {
+      display: none;
+    }
+    /* Un selector en la boleta de una pantalla de trabajo (la versión, en Archivos) ocupa su renglón. */
+    .work-screen .ticket .ticket-field {
+      flex: 1 1 100%;
+      min-width: 0;
+    }
+    .work-screen .ticket .ticket-field .ticket-select {
+      flex: 1 1 0;
+      min-width: 0;
+      max-width: none;
+    }
+    .ticket .stage-index-compact li:not([data-state='current']) > span:not(.n) {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .stage-index-compact {
+      gap: var(--space-2);
+    }
+    .stage-index-compact li + li::before {
+      width: 10px;
+    }
+
+    /* Transcripción en una columna: el margen (número, quién, hora) pasa a ser un renglón arriba. */
+    .transcript-inner {
+      padding: 0 var(--space-4) var(--space-5);
+    }
+    .transcript-head,
+    .transcript-count {
+      padding-left: 0;
+    }
+    .compacted {
+      padding-left: 0;
+    }
+    .msg {
+      grid-template-columns: minmax(0, 1fr);
+      gap: var(--space-2);
+      padding: var(--space-3) 0;
+    }
+    .msg-margin,
+    .msg-meta {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px var(--space-2);
+    }
+    .brief-card {
+      margin: var(--space-4) 0;
+      padding: var(--space-4);
+    }
+    .brief-row {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 2px;
+    }
+    .pane-sheet {
+      padding: var(--space-5) var(--space-4);
+    }
+    .gallery {
+      gap: var(--space-5);
+      padding: var(--space-4) var(--space-4) var(--space-6);
+    }
+    .preview-fit {
+      inset: var(--space-2) var(--space-2) calc(var(--space-2) + 1.25rem);
+    }
+
+    /* Libros de registro en filas de rótulo y valor. */
+    .ledger-stack thead {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .ledger-stack,
+    .ledger-stack tbody,
+    .ledger-stack tr {
+      display: block;
+    }
+    .ledger-stack tr {
+      padding: var(--space-2) 0;
+      border-bottom: var(--hairline) solid var(--rule);
+    }
+    .table.ledger-stack :is(th, td) {
+      display: grid;
+      grid-template-columns: 6rem minmax(0, 1fr);
+      gap: var(--space-3);
+      height: auto;
+      max-width: none;
+      padding: 3px 0;
+      border: 0;
+      text-align: left;
+    }
+    .table.ledger-stack :is(th, td):not([data-label]) {
+      display: block;
+    }
+    .ledger-stack [data-label]::before {
+      content: attr(data-label);
+      padding-top: 2px;
+      font-family: var(--font-text);
+      font-size: var(--text-micro);
+      font-weight: 600;
+      font-stretch: var(--wdth-condensed);
+      letter-spacing: var(--tracking-caps);
+      text-transform: uppercase;
+      color: var(--ink-3);
+      overflow-wrap: anywhere;
+    }
+    .ledger-stack td.ledger-actions {
+      padding-top: var(--space-1);
+    }
+    .ledger-stack tbody tr[aria-current='true'] {
+      padding-left: var(--space-3);
+      background: var(--paper-sunken);
+      box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .ledger-stack tbody tr[aria-current='true'] > * {
+      background: none;
+    }
+    .ledger-stack tbody tr[aria-current='true'] > :first-child {
+      box-shadow: none;
+      padding-left: 0;
+    }
+    .table.ledger-stack tr td.cell-editor {
+      padding: var(--space-3);
+    }
+    .work-head {
+      flex-wrap: wrap;
+      align-items: flex-start;
+    }
+    .entry-editor {
+      gap: var(--space-3);
+    }
+    .console-shell .slug,
+    .sheet .slug {
+      gap: var(--space-2) var(--space-3);
+    }
+    .vtree-rows .vrow {
+      padding-right: var(--space-2);
+    }
+  }
+  /* El teléfono más angosto: la marca queda en el signo de registro y el nombre del sitio gana lugar. */
+  @media (max-width: 400px) {
+    .console-masthead .wordmark-text {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+  }
+  @container (max-width: 22rem) {
+    .vthumb {
+      display: none;
+    }
+  }
+
+  /* Dedo: objetivos de 44 × 44 (WCAG 2.5.5) y lo que en escritorio aparece con hover, siempre a la vista. */
+  @media (pointer: coarse) {
+    /* Los altos de control suben a 44 px en tokens.css. */
+    .btn {
+      min-width: 44px;
+    }
+    .btn-quiet {
+      min-height: 44px;
+    }
+    .choice label {
+      min-width: 44px;
+      justify-content: center;
+    }
+    .choice-sm label {
+      height: 44px;
+    }
+    .ticket-toggle,
+    .header-draft,
+    .branch-option,
+    .chat-tab,
+    .chat-search-toggle,
+    .console-masthead .console-nav a,
+    .work-index button,
+    .msg-note-toggle,
+    .md-img-load {
+      min-height: 44px;
+    }
+    .ticket-toggle,
+    .header-draft,
+    .msg-note-toggle,
+    .md-img-load {
+      display: inline-flex;
+      align-items: center;
+    }
+    .chip-remove,
+    .chat-problem-close {
+      width: 44px;
+      height: 44px;
+    }
+    .chip {
+      padding-right: 0;
+    }
+    .vfold {
+      min-width: 44px;
+      min-height: 44px;
+    }
+    .tool summary,
+    .msg-reasoning summary,
+    .vpanel-files summary,
+    details > summary {
+      min-height: 44px;
+      align-items: center;
+    }
+    .msg-reasoning summary,
+    .vpanel-files summary {
+      display: flex;
+    }
+    .md-code pre {
+      padding-top: 48px;
+    }
+    .md-copy {
+      top: 0;
+      right: 0;
+      min-width: 44px;
+      min-height: 44px;
+    }
+  }
+  /* Con el dedo y en ancho, el separador es más fácil de agarrar. */
+  @media (pointer: coarse) and (min-width: 901px) {
+    .chat-desk {
+      grid-template-columns: minmax(22rem, var(--chat-w, 46%)) 20px minmax(0, 1fr);
+    }
+    .chat-separator::before {
+      left: 9px;
+    }
+  }
+
+  /* Campos a 16 px en pantallas chicas o táctiles: iOS no hace zoom al enfocarlos. */
+  @media (max-width: 900px), (pointer: coarse) {
+    .input,
+    .input-mono,
+    .composer-input,
+    .ticket-select,
+    .chat-search-input,
+    .msg-edit-input,
+    .entry-textarea,
+    select,
+    textarea,
+    input:not([type='checkbox'], [type='radio'], [type='file']) {
+      font-size: 16px;
+    }
+  }
+  @media (pointer: coarse) and (hover: none) {
+    .composer-hint {
+      display: none;
+    }
   }
 }
 

@@ -259,7 +259,7 @@ function ModelsSection({ settings, patch }: { settings: SettingsView; patch: Pat
         </Notice>
       ) : null}
       <div className="table-scroll">
-        <table className="table ledger">
+        <table className="table ledger ledger-stack">
           <thead>
             <tr>
               <th scope="col">{t('settings.col.model')}</th>
@@ -287,18 +287,20 @@ function ModelsSection({ settings, patch }: { settings: SettingsView; patch: Pat
             {(models ?? []).map((m) => (
               <Fragment key={m.ref}>
                 <tr>
-                  <th scope="row">
+                  <th scope="row" data-label={t('settings.col.model')}>
                     <span className="block">{m.label}</span>
                     <span className="meta">{m.ref}</span>
                   </th>
-                  <td className="meta">{capsText(m.caps, t)}</td>
-                  <td>
+                  <td className="meta" data-label={t('settings.col.caps')}>
+                    {capsText(m.caps, t)}
+                  </td>
+                  <td data-label={t('setup.col.status')}>
                     <span className="inline-flex flex-wrap gap-2">
                       {m.hidden ? <Stamp tone="muted">{t('settings.hidden')}</Stamp> : <Stamp tone="ok">{t('settings.visible')}</Stamp>}
                       {settings.modelOverrides[m.ref] ? <Stamp tone="draft">{t('settings.corrected')}</Stamp> : null}
                     </span>
                   </td>
-                  <td>
+                  <td className="ledger-actions">
                     <span className="inline-flex gap-4">
                       <Button variant="quiet" onClick={() => void setHidden(m.ref, !m.hidden)}>
                         {m.hidden ? t('settings.show') : t('settings.hide')}

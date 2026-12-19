@@ -182,7 +182,7 @@ export function ProviderTable({ providers, fake, onChanged }: { providers: Provi
   }
 
   return (
-    <table className="table">
+    <table className="table ledger-stack">
       <thead>
         <tr>
           <th scope="col">{t('setup.col.provider')}</th>
@@ -197,10 +197,10 @@ export function ProviderTable({ providers, fake, onChanged }: { providers: Provi
         {(providers ?? []).map((p) => (
           <Fragment key={p.id}>
             <tr>
-              <th scope="row">
+              <th scope="row" data-label={t('setup.col.provider')}>
                 {PROVIDER_NAMES[p.id]}
               </th>
-              <td>
+              <td data-label={t('setup.col.status')}>
                 {p.unreadable ? (
                   <Stamp tone="error">{t('setup.status.unreadable')}</Stamp>
                 ) : p.configured ? (
@@ -209,8 +209,10 @@ export function ProviderTable({ providers, fake, onChanged }: { providers: Provi
                   <Stamp tone="muted">{t('setup.status.unset')}</Stamp>
                 )}
               </td>
-              <td className="meta">{p.configured && p.last4 ? `····${p.last4}` : '—'}</td>
-              <td>
+              <td className="meta" data-label={t('setup.col.key')}>
+                {p.configured && p.last4 ? `····${p.last4}` : '—'}
+              </td>
+              <td className="ledger-actions">
                 {editing === p.id ? null : p.configured ? (
                   <span className="inline-flex gap-4">
                     <Button variant="quiet" onClick={() => setEditing(p.id)}>

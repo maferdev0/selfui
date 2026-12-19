@@ -1,6 +1,7 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import { api } from '../api'
 import { useT } from '../i18n'
+import { PHONE } from '../ui/breakpoints'
 import { Choice } from '../ui/Field'
 import { Stamp } from '../ui/Stamp'
 import type { DraftView } from './types'
@@ -40,7 +41,74 @@ export function usePreviewToken(kind: 'node' | 'proposal', id: string | null): s
 /** Atributos de todo iframe de vista previa: aislado (nunca `allow-same-origin`) y sin referrer. */
 export const PREVIEW_FRAME = { sandbox: 'allow-scripts allow-forms', referrerPolicy: 'no-referrer' } as const
 
-type Device = 'desktop' | 'mobile'
+export type Device = 'desktop' | 'tablet' | 'mobile'
+/** Ancho al que se dibuja cada dispositivo; el escritorio llena el panel si es más ancho. */
+export const DEVICE_WIDTH: Record<Device, number> = { desktop: 1280, tablet: 768, mobile: 390 }
+/** Alto de pantalla de los dispositivos de mano (el escritorio usa todo el alto del panel). */
+const DEVICE_HEIGHT: Record<Device, number | null> = { desktop: null, tablet: 1024, mobile: 844 }
+
+/** Selector de dispositivo de la vista previa (también en la propuesta agrandada). */
+export function DeviceChoice({ value, onChange, name }: { value: Device; onChange: (d: Device) => void; name: string }) {
+  const t = useT()
+  return (
+    <Choice<Device>
+      legend={t('preview.device')}
+      legendHidden
+      name={name}
+      size="sm"
+      value={value}
+      onChange={onChange}
+      options={[
+        { value: 'desktop', label: t('preview.desktop') },
+        { value: 'tablet', label: t('preview.tablet') },
+        { value: 'mobile', label: t('preview.mobile') },
+      ]}
+    />
+  )
+}
+
+/**
+ * El sitio en un iframe al ancho del dispositivo. Si el lugar es más angosto, se reduce a escala
+ * (como una prueba achicada, con la escala anotada debajo) en vez de desbordar; nunca se agranda.
+ */
+export function DeviceFrame({ device, src, title, frameKey, interactive = true }: { device: Device; src: string | undefined; title: string; frameKey: string; interactive?: boolean }) {
+  const t = useT()
+  const box = useRef<HTMLDivElement>(null)
+  const [size, setSize] = useState({ w: 0, h: 0 })
+  useEffect(() => {
+    const el = box.current
+    if (!el) return
+    // Menos el filete del cuadro (1 px por lado), que va por fuera del iframe.
+    const ro = new ResizeObserver(() => setSize({ w: Math.max(0, el.clientWidth - 2), h: Math.max(0, el.clientHeight - 2) }))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  const width = device === 'desktop' ? Math.max(DEVICE_WIDTH.desktop, size.w) : DEVICE_WIDTH[device]
+  const scale = size.w > 0 ? Math.min(1, size.w / width) : 0
+  const cap = DEVICE_HEIGHT[device]
+  const height = scale > 0 ? Math.floor(cap ? Math.min(cap, size.h / scale) : size.h / scale) : 0
+  return (
+    <div ref={box} className="preview-fit" data-device={device}>
+      {scale > 0 ? (
+        <div className="preview-frame" style={{ width: Math.floor(width * scale), height: Math.floor(height * scale) }}>
+          {src ? (
+            <iframe
+              key={frameKey}
+              src={src}
+              title={title}
+              tabIndex={interactive ? 0 : -1}
+              style={{ width, height, transform: scale < 1 ? `scale(${scale})` : undefined }}
+              {...PREVIEW_FRAME}
+            />
+          ) : null}
+          <span className="preview-scale" aria-hidden="true">
+            {width} px{scale < 1 ? ` · ${t('preview.scale', { pct: Math.round(scale * 100) })}` : ''}
+          </span>
+        </div>
+      ) : null}
+    </div>
+  )
+}
 
 /**
  * El borrador actual en un iframe aislado, con selector de página y de dispositivo. Se recarga
@@ -50,7 +118,8 @@ export function PreviewPane({ draft, reloadKey }: { draft: DraftView | null; rel
   const t = useT()
   const pageId = useId()
   const [page, setPage] = useState('/')
-  const [device, setDevice] = useState<Device>('desktop')
+  // En un teléfono arranca en móvil (lo que más se va a mirar ahí); después, lo que se elija.
+  const [device, setDevice] = useState<Device>(() => (typeof matchMedia === 'function' && matchMedia(PHONE).matches ? 'mobile' : 'desktop'))
   const token = usePreviewToken('node', draft?.id ?? null)
   const pages = draft?.pages ?? []
   const current = pages.includes(page) ? page : (pages[0] ?? '/')
@@ -82,18 +151,7 @@ export function PreviewPane({ draft, reloadKey }: { draft: DraftView | null; rel
             ))}
           </select>
         </label>
-        <Choice<Device>
-          legend={t('preview.device')}
-          legendHidden
-          name="preview-device"
-          size="sm"
-          value={device}
-          onChange={setDevice}
-          options={[
-            { value: 'desktop', label: t('preview.desktop') },
-            { value: 'mobile', label: t('preview.mobile') },
-          ]}
-        />
+        <DeviceChoice name="preview-device" value={device} onChange={setDevice} />
       </div>
       {draft.hasErrors ? (
         <div className="notice preview-errors" data-tone="error" role="alert">
@@ -108,10 +166,8 @@ export function PreviewPane({ draft, reloadKey }: { draft: DraftView | null; rel
           </div>
         </div>
       ) : null}
-      <div className="preview-stage" data-device={device}>
-        <div className="preview-frame">
-          {src ? <iframe key={`${draft.id}:${reloadKey}`} src={src} title={t('preview.frame')} {...PREVIEW_FRAME} /> : null}
-        </div>
+      <div className="preview-stage">
+        <DeviceFrame device={device} src={src} title={t('preview.frame')} frameKey={`${draft.id}:${reloadKey}`} />
       </div>
     </section>
   )

@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
 import { useT } from '../i18n'
 import { Button } from '../ui/Button'
+import { NARROW, useMedia } from '../ui/breakpoints'
+import { Stamp } from '../ui/Stamp'
 import { BriefCard, BriefSheet, StageIndex } from '../chat/BriefCard'
 import { Composer, useUploads, type ComposerHandle } from '../chat/Composer'
 import { MessageList } from '../chat/MessageList'
@@ -8,6 +10,9 @@ import { ModelPicker, useModels, type Models } from '../chat/ModelPicker'
 import { PreviewPane } from '../chat/PreviewPane'
 import { ProposalGallery } from '../chat/ProposalGallery'
 import { pendingBrief, stageOf, type ChatProblem, type UseChat } from '../chat/useChat'
+
+/** Lo que se ve en angosto: la conversación (por defecto) o el panel de la etapa. */
+type ChatView = 'conversation' | 'pane'
 
 const WIDTH_KEY = 'selfui.chatWidth'
 const WIDTH_MIN = 28
@@ -54,6 +59,26 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
   const [width, setWidth] = usePaneWidth()
   const stage = stageOf(chat.state)
   const brief = pendingBrief(chat.state)
+  // Angosto: conversación o panel, uno por vez (pestañas). Es estado y CSS, no otro árbol: girar o
+  // cambiar el ancho no desmonta nada (ni el turno en curso, ni lo escrito, ni los adjuntos).
+  const narrow = useMedia(NARROW)
+  const [view, setView] = useState<ChatView>('conversation')
+  const [searchOpen, setSearchOpen] = useState(false)
+  const searchInput = useRef<HTMLInputElement>(null)
+  const paneLabel = t(stage === 'brief' ? 'chat.view.brief' : stage === 'proposals' ? 'chat.view.proposals' : 'chat.view.preview')
+  const tabs: { id: ChatView; label: string }[] = [
+    { id: 'conversation', label: t('chat.view.conversation') },
+    { id: 'pane', label: paneLabel },
+  ]
+  const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
+    const i = tabs.findIndex((x) => x.id === view)
+    const next = e.key === 'ArrowRight' ? (i + 1) % tabs.length : e.key === 'ArrowLeft' ? (i + tabs.length - 1) % tabs.length : e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 : -1
+    if (next < 0) return
+    e.preventDefault()
+    setView(tabs[next]!.id)
+    document.getElementById(`chat-tab-${tabs[next]!.id}`)?.focus()
+  }
+  const panel = (id: ChatView) => (narrow ? { role: 'tabpanel', 'aria-labelledby': `chat-tab-${id}` } : {})
 
   const send = useCallback(async (text: string, ids: string[]) => {
     const ok = await chat.send(text, ids)
@@ -135,9 +160,50 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
           ) : null}
         </span>
       </div>
-      <div ref={desk} className="chat-desk" data-resizing={resizing || undefined} style={{ ['--chat-w' as string]: `${width}%` }}>
+      <div className="chat-switch">
+        <div className="chat-tabs" role="tablist" aria-label={t('chat.view.label')}>
+          {tabs.map((x) => (
+            <button
+              key={x.id}
+              type="button"
+              role="tab"
+              id={`chat-tab-${x.id}`}
+              className="chat-tab"
+              aria-selected={view === x.id}
+              aria-controls={`chat-panel-${x.id}`}
+              tabIndex={view === x.id ? 0 : -1}
+              onClick={() => setView(x.id)}
+              onKeyDown={onTabKey}
+            >
+              {x.label}
+            </button>
+          ))}
+        </div>
+        <span className="chat-switch-status" role="status">
+          {chat.running ? <Stamp tone="draft">{t('chat.view.running')}</Stamp> : null}
+        </span>
+        <button
+          type="button"
+          className="chat-search-toggle"
+          aria-expanded={searchOpen || query !== ''}
+          aria-controls="chat-search-row"
+          onClick={() => {
+            const open = !(searchOpen || query !== '')
+            setSearchOpen(open)
+            if (open) {
+              setView('conversation')
+              requestAnimationFrame(() => searchInput.current?.focus())
+            } else setQuery('')
+          }}
+        >
+          {t('chat.search.toggle')}
+        </button>
+      </div>
+      <div ref={desk} className="chat-desk" data-view={view} data-resizing={resizing || undefined} style={{ ['--chat-w' as string]: `${width}%` }}>
         <section
+          id="chat-panel-conversation"
           className="chat-column"
+          {...panel('conversation')}
           aria-label={t('chat.column')}
           data-dragging={dragging || undefined}
           onDragEnter={onDragOver}
@@ -145,11 +211,11 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
           onDragLeave={onDragLeave}
           onDrop={onDrop}
         >
-          <div className="chat-search">
+          <div id="chat-search-row" className="chat-search" data-open={searchOpen || query !== '' || undefined}>
             <label className="sr-only" htmlFor="chat-search">
               {t('chat.search')}
             </label>
-            <input id="chat-search" className="input chat-search-input" type="search" placeholder={t('chat.search.placeholder')} value={query} onChange={(e) => setQuery(e.target.value)} />
+            <input ref={searchInput} id="chat-search" className="input chat-search-input" type="search" placeholder={t('chat.search.placeholder')} value={query} onChange={(e) => setQuery(e.target.value)} />
           </div>
           {chat.loaded ? (
             <MessageList
@@ -219,7 +285,7 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
           onPointerCancel={() => setResizing(false)}
           onKeyDown={onSeparatorKey}
         />
-        <div className="chat-pane">
+        <div id="chat-panel-pane" className="chat-pane" {...panel('pane')}>
           {hidden ? null : (
             <>
               {stage === 'brief' ? <BriefSheet brief={chat.state?.brief ?? null} confirmed={chat.state?.briefConfirmed ?? false} stage={stage} /> : null}

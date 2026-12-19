@@ -31,15 +31,17 @@ export function HeaderActions({
   return (
     <div className="header-actions" role="group" aria-label={t('versions.actions.label')}>
       <Button variant="quiet" size="sm" onClick={() => void versions.undo()} disabled={!canUndo || running} title={`${t('versions.undo')} (${mod}Z)`}>
-        <span aria-hidden="true">↶</span> {t('versions.undo')}
+        <span aria-hidden="true">↶</span> <span className="header-label">{t('versions.undo')}</span>
       </Button>
       <Button variant="quiet" size="sm" onClick={() => void versions.redo()} disabled={!canRedo || running} title={`${t('versions.redo')} (${isMac ? '⇧⌘Z' : 'Shift+Ctrl+Z'})`}>
-        {t('versions.redo')} <span aria-hidden="true">↷</span>
+        <span className="header-label">{t('versions.redo')}</span> <span aria-hidden="true">↷</span>
       </Button>
       {treeHref ? (
         <a className="header-draft" href={treeHref} onClick={onOpenTree} aria-label={t('versions.openTree', { id: shortId(draft.id) })}>
           <span className="header-draft-id">{shortId(draft.id)}</span>
-          <span aria-hidden="true">{t('versions.tree')} →</span>
+          <span className="header-label" aria-hidden="true">
+            {t('versions.tree')} →
+          </span>
         </a>
       ) : null}
       <Button variant="secondary" size="sm" onClick={onPublish} disabled={running || draft.hasErrors || isPublished} title={isPublished ? t('versions.publish.already') : draft.hasErrors ? t('versions.publish.errors') : undefined}>

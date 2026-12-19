@@ -79,12 +79,13 @@ export function NodePanel({
   return (
     <section className="vpanel" aria-labelledby={titleId}>
       <div className="vpanel-head">
-        <h2 id={titleId} className="vpanel-kicker">
+        <h2 id={titleId} className="vpanel-kicker" tabIndex={-1}>
           {t('versions.panel.title', { id: shortId(id) })}
         </h2>
         <span className="slug-spacer" />
         <Button variant="quiet" size="sm" onClick={onClose}>
-          {t('versions.close')}
+          <span className="wide-only">{t('versions.close')}</span>
+          <span className="narrow-only">{t('versions.backToTree')}</span>
         </Button>
       </div>
       <div className="vpanel-meta">

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import { useEffect, useRef, type ReactNode } from 'react'
 import { useT, type MessageKey } from '../i18n'
 import { Button } from './Button'
 
@@ -35,10 +35,18 @@ export interface WorkIndexItem {
 
 /** Índice de la mesa: renglones con filete, el actual con la barra de acento y `aria-current`. */
 export function WorkIndex({ label, items, current, onSelect }: { label: string; items: WorkIndexItem[]; current: string | null; onSelect: (key: string) => void }) {
+  // En angosto el índice es una tira que se desplaza a lo ancho: el renglón actual, a la vista.
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    const el = list.current?.querySelector<HTMLElement>('[aria-current="true"]')
+    const strip = list.current
+    if (!el || !strip || strip.scrollWidth <= strip.clientWidth) return
+    strip.scrollLeft += el.getBoundingClientRect().left - strip.getBoundingClientRect().left - 16
+  }, [current])
   return (
     <nav aria-label={label}>
       <p className="work-index-label">{label}</p>
-      <ul className="work-index">
+      <ul ref={list} className="work-index">
         {items.map((it) => (
           <li key={it.key}>
             <button type="button" aria-current={it.key === current ? 'true' : undefined} onClick={() => onSelect(it.key)}>

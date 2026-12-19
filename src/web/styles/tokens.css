@@ -116,6 +116,14 @@
   }
 }
 
+/* Dedo: todo control de al menos 44 px de alto (WCAG 2.5.5); ver «Responsive» en console.md. */
+@media (pointer: coarse) {
+  :root {
+    --control-h: 44px;
+    --control-h-sm: 44px;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root {
     --dur-fast: 0ms;

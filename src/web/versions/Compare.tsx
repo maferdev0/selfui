@@ -67,7 +67,7 @@ export function Compare({ a, b, versions, onClose }: { a: string; b: string; ver
   return (
     <section className="vcompare" aria-label={t('versions.compare.region')}>
       <div className="vpanel-head">
-        <h2 className="vpanel-kicker">
+        <h2 className="vpanel-kicker" tabIndex={-1}>
           {t('versions.compare.title', { a: shortId(older), b: shortId(newer) })}
         </h2>
         <span className="slug-spacer" />
