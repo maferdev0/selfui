@@ -205,7 +205,18 @@ es el chat de la instalación, con su sesión y su compactación.
 - Un puntero **borrador** indica el nodo actual. **Deshacer** lo mueve al
   padre; **rehacer** al hijo por el que se venía. Un cambio nuevo desde un
   nodo que ya tiene hijos crea una **rama**; nada se pierde.
-- **Vista de árbol:** cronológica, vertical, ramas como carriles. Cada nodo
+- **Árbol de verdad (aclaración de Martín):** hay una **línea principal**
+  dibujada como tronco: el camino desde la raíz hasta el borrador actual.
+  Cada bifurcación nace de una versión previa del tronco (o de otra rama) y
+  se dibuja saliendo de ese punto. Las ramas aparecen plegadas como un
+  brote con su conteo de versiones y se **despliegan** al tocarlas; una
+  rama desplegada puede tener a su vez brotes. "Ir a este punto" en una
+  rama la convierte en la línea principal y el tronco anterior pasa a
+  dibujarse como rama.
+- **Niveles de bifurcación (10, configurable):** una rama de una rama de
+  una rama… hasta 10 niveles de anidamiento. Al llegar al límite la consola
+  avisa y no abre un nivel más.
+- **Vista de árbol:** cronológica, vertical. Cada nodo
   muestra miniatura (un iframe reducido de su vista previa, sin navegador
   en el servidor), resumen, hora, y marcas de *borrador* y *publicado*.
   Acciones: previsualizar, ir a este punto, publicar, fijar, comparar con
