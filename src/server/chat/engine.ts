@@ -1,0 +1,444 @@
+import { generateText, isStepCount, streamText, type LanguageModel } from 'ai'
+import type { Deps } from '../app.js'
+import { getProvider } from '../llm/providers.js'
+import { parseModelRef, type ModelRef } from '../llm/capabilities.js'
+import { effortOptions } from '../llm/effort.js'
+import { finalizeManifest } from '../site/validate.js'
+import { siteInfo } from '../site/serve.js'
+import { Staging } from '../tree/staging.js'
+import { BranchLimitError, ForkDepthError, type Manifest, type VNode } from '../versions/store.js'
+import { MessageStore, toModelMessages, type ChatEvent, type MessageStatus, type Part } from './messages.js'
+import { buildSystemPrompt, type Locale } from './prompt.js'
+import { Conversation, type ConversationState, type Stage } from './stages.js'
+import { toolsFor } from './tools.js'
+
+/** Ya hay un turno en curso (las rutas responden 409). */
+export class BusyError extends Error {
+  constructor() {
+    super('ya hay un turno en curso')
+    this.name = 'BusyError'
+  }
+}
+
+/** No hay modelo elegido o su proveedor no tiene clave (409 `no_model`). */
+export class NoModelError extends Error {
+  constructor() {
+    super('no hay un modelo disponible: elegí uno en Ajustes y cargá la clave de su proveedor')
+    this.name = 'NoModelError'
+  }
+}
+
+/** Pedido que no corresponde al estado de la conversación; `code` lo distingue para la API. */
+export class ConflictError extends Error {
+  constructor(
+    readonly code: 'already_started' | 'not_found' | 'invalid_target',
+    message: string,
+  ) {
+    super(message)
+    this.name = 'ConflictError'
+  }
+}
+
+export type EngineDeps = Pick<Deps, 'db' | 'config' | 'settings' | 'store' | 'keys' | 'llm'>
+
+/** Máximo de pasos (llamadas al modelo con herramientas) por turno. */
+export const MAX_STEPS = 40
+const SUMMARY_MAX = 80
+const MAX_NOTE_FILES = 50
+
+interface ResolvedModel {
+  ref: ModelRef
+  model: LanguageModel
+  providerOptions: Record<string, unknown>
+}
+
+/** Difusión de los eventos de un turno: cada suscriptor tiene su cola; cortar uno no corta el turno. */
+class Channel {
+  private subs = new Set<{ queue: ChatEvent[]; wake: (() => void) | null }>()
+  private closed = false
+
+  push(event: ChatEvent): void {
+    for (const s of this.subs) {
+      s.queue.push(event)
+      s.wake?.()
+    }
+  }
+
+  close(): void {
+    this.closed = true
+    for (const s of this.subs) s.wake?.()
+  }
+
+  /** Se registra al llamar, no al iterar: ningún evento posterior se pierde. */
+  subscribe(initial: ChatEvent[] = []): AsyncIterable<ChatEvent> {
+    const sub: { queue: ChatEvent[]; wake: (() => void) | null } = { queue: [...initial], wake: null }
+    this.subs.add(sub)
+    const subs = this.subs
+    const isClosed = () => this.closed
+    return {
+      [Symbol.asyncIterator]: () => ({
+        async next(): Promise<IteratorResult<ChatEvent>> {
+          for (;;) {
+            const event = sub.queue.shift()
+            if (event !== undefined) return { value: event, done: false }
+            if (isClosed()) {
+              subs.delete(sub)
+              return { value: undefined, done: true }
+            }
+            await new Promise<void>((resolve) => (sub.wake = resolve))
+            sub.wake = null
+          }
+        },
+        async return(): Promise<IteratorResult<ChatEvent>> {
+          subs.delete(sub)
+          return { value: undefined, done: true }
+        },
+      }),
+    }
+  }
+}
+
+interface Turn {
+  messageId: string
+  controller: AbortController
+  channel: Channel
+  done: Promise<void>
+}
+
+interface TurnSpec {
+  /** Mensajes desde este `seq` quedan reemplazados; el borrador vuelve al padre del primer nodo que produjeron. */
+  rollbackFromSeq?: number
+  userText?: string
+  opening?: boolean
+}
+
+const NOTES: Record<Locale, { moved: (id: string, files: string) => string; errors: (id: string, errors: string[]) => string; opening: string; none: string; more: (n: number) => string; summary: string; changes: (files: string) => string; stopped: string }> = {
+  es: {
+    moved: (id, files) => `El borrador ahora está en el nodo ${id}. Archivos distintos: ${files}. Releé antes de editar.`,
+    errors: (id, errors) => `La versión ${id} tiene errores y no se puede publicar:\n${errors.map((e) => `- ${e}`).join('\n')}\nCorregilos antes de seguir.`,
+    opening:
+      'La conversación empieza ahora. Escribí vos el primer mensaje: presentate en una línea y empezá el brief con la primera pregunta.',
+    none: 'ninguno',
+    more: (n) => `y ${n} más`,
+    summary:
+      'Resumí en una sola línea de no más de 80 caracteres, en español, qué cambió en el sitio. Solo la línea: sin comillas, sin punto final, sin Markdown.',
+    changes: (files) => `Cambios en ${files}`,
+    stopped: 'Turno detenido',
+  },
+  en: {
+    moved: (id, files) => `The draft is now at node ${id}. Changed files: ${files}. Re-read before editing.`,
+    errors: (id, errors) => `Version ${id} has errors and cannot be published:\n${errors.map((e) => `- ${e}`).join('\n')}\nFix them before going on.`,
+    opening: 'The conversation starts now. You write the first message: introduce yourself in one line and start the brief with the first question.',
+    none: 'none',
+    more: (n) => `and ${n} more`,
+    summary: 'Summarize in a single line of at most 80 characters, in English, what changed on the site. Only the line: no quotes, no final period, no Markdown.',
+    changes: (files) => `Changes to ${files}`,
+    stopped: 'Turn stopped',
+  },
+}
+
+const isDerived = (p: string) => p === '_derived' || p.startsWith('_derived/')
+
+function changedFiles(before: Manifest, after: Manifest): string[] {
+  const out = new Set<string>()
+  for (const [p, h] of Object.entries(after)) if (before[p] !== h) out.add(p)
+  for (const p of Object.keys(before)) if (!(p in after)) out.add(p)
+  return [...out].filter((p) => !isDerived(p)).sort()
+}
+
+function clip(s: string, max = SUMMARY_MAX): string {
+  return s.length <= max ? s : `${s.slice(0, max - 1).trimEnd()}…`
+}
+
+function oneLine(text: string): string {
+  const line = text.split('\n').map((l) => l.trim()).find((l) => l !== '') ?? ''
+  return clip(line.replace(/^["'«“`*#>\-\s]+/, '').replace(/["'»”`*\s.]+$/, ''))
+}
+
+function errorMessage(e: unknown): string {
+  return e instanceof Error ? e.message : String(e)
+}
+
+/**
+ * Motor de la única conversación: un turno a la vez, herramientas según la etapa, cambios en un
+ * área temporal que se confirma como un nodo solo si el turno termina bien.
+ */
+export class Engine {
+  readonly messages: MessageStore
+  readonly conversation: Conversation
+  private turn: Turn | null = null
+
+  constructor(private deps: EngineDeps) {
+    this.messages = new MessageStore(deps.db)
+    this.conversation = new Conversation(deps.db)
+    // Un turno que quedó colgado por un reinicio no se retoma: queda detenido.
+    this.messages.abortStreaming()
+    this.conversation.setRunning(null)
+  }
+
+  /** Id del mensaje del asistente que se está generando, o null. */
+  get running(): string | null {
+    return this.turn?.messageId ?? null
+  }
+
+  state(): ConversationState {
+    return this.conversation.state()
+  }
+
+  private get locale(): Locale {
+    return this.deps.settings.get('locale') === 'en' ? 'en' : 'es'
+  }
+
+  start(): AsyncIterable<ChatEvent> {
+    this.ensureIdle()
+    if (this.messages.count() > 0) throw new ConflictError('already_started', 'la conversación ya empezó')
+    return this.begin(this.resolveModel(), { opening: true })
+  }
+
+  send(input: { text: string; attachmentIds: string[] }): AsyncIterable<ChatEvent> {
+    this.ensureIdle()
+    return this.begin(this.resolveModel(), { userText: input.text })
+  }
+
+  regenerate(messageId: string): AsyncIterable<ChatEvent> {
+    this.ensureIdle()
+    const target = this.messages.get(messageId)
+    if (!target || target.superseded) throw new ConflictError('not_found', 'mensaje inexistente')
+    if (target.role !== 'assistant') throw new ConflictError('invalid_target', 'solo se regeneran respuestas del asistente')
+    return this.begin(this.resolveModel(), { rollbackFromSeq: target.seq })
+  }
+
+  editAndResend(messageId: string, text: string): AsyncIterable<ChatEvent> {
+    this.ensureIdle()
+    const target = this.messages.get(messageId)
+    if (!target || target.superseded) throw new ConflictError('not_found', 'mensaje inexistente')
+    if (target.role !== 'user') throw new ConflictError('invalid_target', 'solo se editan mensajes del usuario')
+    return this.begin(this.resolveModel(), { rollbackFromSeq: target.seq, userText: text })
+  }
+
+  /** Detiene el turno en curso; true si había uno. */
+  stop(): boolean {
+    if (!this.turn) return false
+    this.turn.controller.abort()
+    return true
+  }
+
+  /** Eventos siguientes del turno en curso, precedidos de `resync`; null si no hay turno. */
+  subscribe(): AsyncIterable<ChatEvent> | null {
+    return this.turn ? this.turn.channel.subscribe([{ type: 'resync' }]) : null
+  }
+
+  /** Espera a que termine el turno en curso, si lo hay. */
+  async idle(): Promise<void> {
+    await this.turn?.done
+  }
+
+  confirmBrief(): ConversationState {
+    this.conversation.confirmBrief()
+    return this.conversation.state()
+  }
+
+  private ensureIdle(): void {
+    if (this.turn) throw new BusyError()
+  }
+
+  private resolveModel(): ResolvedModel {
+    const ref = this.deps.settings.get('currentModel')
+    const parsed = ref ? parseModelRef(ref) : null
+    const provider = parsed ? getProvider(this.deps, parsed.provider) : null
+    if (!ref || !parsed || !provider) throw new NoModelError()
+    return {
+      ref: ref as ModelRef,
+      model: provider.languageModel(parsed.id),
+      providerOptions: effortOptions(ref as ModelRef, this.deps.settings.get('currentEffort'), this.deps.settings.get('modelOverrides')),
+    }
+  }
+
+  /** Nota si el borrador cambió por fuera del chat desde el último turno. */
+  private movedNote(draft: VNode | null, lastDraftId: string | null): string | null {
+    if (!draft || draft.id === lastDraftId) return null
+    const last = lastDraftId ? this.deps.store.get(lastDraftId) : null
+    const files = last ? changedFiles(last.manifest, draft.manifest) : Object.keys(draft.manifest).filter((p) => !isDerived(p)).sort()
+    const t = NOTES[this.locale]
+    const shown = files.slice(0, MAX_NOTE_FILES).join(', ')
+    const list = files.length === 0 ? t.none : files.length > MAX_NOTE_FILES ? `${shown} ${t.more(files.length - MAX_NOTE_FILES)}` : shown
+    return t.moved(draft.id, list)
+  }
+
+  /** Prepara el turno en una transacción (mensajes, rama, turno en curso) y lo lanza en segundo plano. */
+  private begin(model: ResolvedModel, spec: TurnSpec): AsyncIterable<ChatEvent> {
+    const { store, db } = this.deps
+    const t = NOTES[this.locale]
+    const prepared = db.transaction(() => {
+      const state = this.conversation.state()
+      const notes: string[] = []
+      const moved = this.movedNote(store.draft(), state.lastDraftId)
+      if (moved) notes.push(moved)
+
+      let base = store.draft()
+      if (spec.rollbackFromSeq !== undefined) {
+        const replaced = this.messages.supersedeFrom(spec.rollbackFromSeq)
+        const first = replaced.find((m) => m.nodeId !== null)
+        const node = first?.nodeId ? store.get(first.nodeId) : null
+        if (node) base = node.parentId && store.get(node.parentId) ? store.goto(node.parentId) : null
+      }
+      if (base?.hasErrors) notes.push(t.errors(base.id, base.errors))
+      if (spec.opening) notes.push(t.opening)
+
+      for (const text of notes) this.messages.insert({ role: 'system', parts: [{ type: 'text', text }], status: 'complete' })
+      if (spec.userText !== undefined) this.messages.insert({ role: 'user', parts: [{ type: 'text', text: spec.userText }], status: 'complete' })
+      const assistant = this.messages.insert({ role: 'assistant', parts: [], status: 'streaming', model: model.ref })
+      this.conversation.setRunning(assistant.id)
+      this.conversation.setLastDraft(store.draft()?.id ?? null)
+      return { messageId: assistant.id, base, stage: state.stage }
+    })()
+
+    const channel = new Channel()
+    const events = channel.subscribe()
+    const turn: Turn = { messageId: prepared.messageId, controller: new AbortController(), channel, done: Promise.resolve() }
+    this.turn = turn
+    turn.done = this.execute(turn, model, prepared.base, prepared.stage)
+    return events
+  }
+
+  private async execute(turn: Turn, model: ResolvedModel, base: VNode | null, stage: Stage): Promise<void> {
+    const { store } = this.deps
+    const signal = turn.controller.signal
+    const emit = (event: ChatEvent) => turn.channel.push(event)
+    const parts: Part[] = []
+    const persist = () => this.messages.update(turn.messageId, { parts })
+    const append = (type: 'text' | 'reasoning', text: string) => {
+      const last = parts.at(-1)
+      if (last && last.type === type) last.text += text
+      else parts.push({ type, text })
+    }
+    const toolPart = (id: string) => parts.find((p): p is Extract<Part, { type: 'tool' }> => p.type === 'tool' && p.id === id)
+
+    let staging: Staging | null = null
+    let status: MessageStatus
+    let final: ChatEvent
+    try {
+      staging = new Staging(store, base)
+      const state = this.conversation.state()
+      const result = streamText({
+        model: model.model,
+        instructions: buildSystemPrompt({
+          stage,
+          brief: state.brief,
+          briefConfirmed: state.briefConfirmed,
+          styleGuide: state.styleGuide,
+          fileList: staging.list(),
+          draftId: base?.id ?? null,
+          locale: this.locale,
+        }),
+        messages: toModelMessages(this.messages.active().filter((m) => m.id !== turn.messageId)),
+        tools: toolsFor(stage, { staging, conversation: this.conversation, emit }),
+        stopWhen: isStepCount(MAX_STEPS),
+        abortSignal: signal,
+        providerOptions: model.providerOptions as never,
+        onError: () => {},
+      })
+      for await (const part of result.fullStream) {
+        switch (part.type) {
+          case 'text-delta':
+            append('text', part.text)
+            emit({ type: 'text-delta', text: part.text })
+            break
+          case 'reasoning-delta':
+            append('reasoning', part.text)
+            emit({ type: 'reasoning-delta', text: part.text })
+            break
+          case 'tool-call':
+            parts.push({ type: 'tool', id: part.toolCallId, name: part.toolName, input: part.input })
+            persist()
+            emit({ type: 'tool-start', id: part.toolCallId, name: part.toolName, input: part.input })
+            break
+          case 'tool-result': {
+            if (part.preliminary) break
+            const p = toolPart(part.toolCallId)
+            if (p) p.output = part.output
+            persist()
+            emit({ type: 'tool-end', id: part.toolCallId, output: part.output })
+            break
+          }
+          case 'tool-error': {
+            const error = errorMessage(part.error)
+            const p = toolPart(part.toolCallId)
+            if (p) p.error = error
+            persist()
+            emit({ type: 'tool-end', id: part.toolCallId, output: null, error })
+            break
+          }
+          case 'error':
+            throw part.error
+        }
+      }
+      if (signal.aborted) throw signal.reason
+
+      if (staging.dirty()) {
+        const manifest = staging.manifest()
+        const changed = changedFiles(base?.manifest ?? {}, manifest)
+        const fin = await finalizeManifest(store, manifest, siteInfo(this.deps))
+        const summary = await this.summarize(model, changed, parts, signal)
+        if (signal.aborted) throw signal.reason
+        const node = store.commit({ parentId: base?.id ?? null, manifest: fin.manifest, summary, messageId: turn.messageId, errors: fin.errors })
+        this.messages.update(turn.messageId, { nodeId: node.id })
+        this.conversation.setLastDraft(node.id)
+        emit({ type: 'node', node })
+      }
+      status = 'complete'
+      final = { type: 'done', messageId: turn.messageId }
+    } catch (e) {
+      staging?.discard()
+      if (signal.aborted) {
+        status = 'aborted'
+        final = { type: 'error', message: NOTES[this.locale].stopped, code: 'aborted' }
+      } else {
+        status = 'error'
+        final =
+          e instanceof BranchLimitError
+            ? { type: 'error', message: e.message, code: 'branch_limit' }
+            : e instanceof ForkDepthError
+              ? { type: 'error', message: e.message, code: 'fork_depth' }
+              : { type: 'error', message: errorMessage(e) }
+      }
+    } finally {
+      staging?.release()
+    }
+    try {
+      this.messages.update(turn.messageId, { parts, status })
+      this.conversation.setRunning(null)
+    } catch (e) {
+      final = { type: 'error', message: errorMessage(e) }
+    } finally {
+      this.turn = null
+      emit(final)
+      turn.channel.close()
+    }
+  }
+
+  /** Resumen de una línea pedido al mismo modelo, sin herramientas; si falla, sale de los archivos. */
+  private async summarize(model: ResolvedModel, changed: string[], parts: Part[], signal: AbortSignal): Promise<string> {
+    const t = NOTES[this.locale]
+    const reply = parts
+      .filter((p): p is Extract<Part, { type: 'text' }> => p.type === 'text')
+      .map((p) => p.text)
+      .join('\n')
+      .slice(-2000)
+    try {
+      const r = await generateText({
+        model: model.model,
+        instructions: t.summary,
+        prompt: `${changed.join('\n')}\n\n${reply}`,
+        abortSignal: signal,
+        maxRetries: 0,
+        providerOptions: model.providerOptions as never,
+      })
+      const line = oneLine(r.text)
+      if (line !== '') return line
+    } catch {
+      // El resumen es accesorio: no hace fallar el turno.
+    }
+    return clip(t.changes(changed.length > 0 ? changed.join(', ') : t.none))
+  }
+}

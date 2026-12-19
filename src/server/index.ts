@@ -9,12 +9,13 @@ import { ProviderKeys } from './llm/keys.js'
 import { VersionStore } from './versions/store.js'
 import { LlmRegistry } from './llm/providers.js'
 import { FakeProvider } from './llm/fake.js'
+import { Engine } from './chat/engine.js'
 
 const config = loadConfig(process.env)
 const db = openDb(config.dataDir)
 const masterKey = loadMasterKey(config)
 const settings = new Settings(db)
-const app = createApp({
+const base = {
   config,
   db,
   settings,
@@ -22,7 +23,9 @@ const app = createApp({
   keys: new ProviderKeys(db, masterKey),
   store: new VersionStore(db, config.dataDir, settings),
   llm: new LlmRegistry({ fake: process.env.SELFUI_FAKE_LLM === '1' ? new FakeProvider() : null }),
-})
+}
+// Al construirse, el motor marca como detenido cualquier turno que quedó colgado.
+const app = createApp({ ...base, engine: new Engine(base) })
 
 const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`selfui escuchando en :${info.port} (sitio ${config.siteHost}, admin ${config.adminHost})`)

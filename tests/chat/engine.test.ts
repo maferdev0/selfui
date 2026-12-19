@@ -1,0 +1,404 @@
+import { describe, it, expect, beforeEach, afterEach } from 'vitest'
+import { makeDeps } from '../helpers.js'
+import { commitSite } from '../site/util.js'
+import type { Deps } from '../../src/server/app.js'
+import { Engine, BusyError, NoModelError, ConflictError } from '../../src/server/chat/engine.js'
+import type { ChatEvent } from '../../src/server/chat/messages.js'
+import { buildSystemPrompt } from '../../src/server/chat/prompt.js'
+import { FakeProvider } from '../../src/server/llm/fake.js'
+import { activeStagings } from '../../src/server/tree/staging.js'
+
+let deps: Deps
+let engine: Engine
+let fake: FakeProvider
+
+beforeEach(() => {
+  deps = makeDeps()
+  engine = deps.engine
+  fake = deps.llm.fake!
+  deps.settings.set('currentModel', 'fake:basic')
+})
+afterEach(async () => {
+  engine.stop()
+  await engine.idle()
+  for (const s of activeStagings()) s.discard()
+})
+
+async function collect(events: AsyncIterable<ChatEvent>): Promise<ChatEvent[]> {
+  const out: ChatEvent[] = []
+  for await (const e of events) out.push(e)
+  return out
+}
+
+const text = (events: ChatEvent[]) =>
+  events
+    .filter((e): e is Extract<ChatEvent, { type: 'text-delta' }> => e.type === 'text-delta')
+    .map((e) => e.text)
+    .join('')
+const promptOf = (i: number) => JSON.stringify(fake.calls[i]!.prompt)
+/** Prompt de la última llamada del turno (la del resumen no lleva herramientas). */
+const lastPrompt = () => {
+  for (let i = fake.calls.length - 1; i >= 0; i--) if (fake.calls[i]!.tools?.length) return promptOf(i)
+  throw new Error('sin llamadas con herramientas')
+}
+
+function toBuild(styleGuide = '# Manual\n\nFraunces y Work Sans; nada de violeta.') {
+  engine.conversation.setStage('build')
+  if (styleGuide) engine.conversation.saveStyleGuide(styleGuide)
+}
+
+/** Un turno de desarrollo que escribe `files` y cierra con un resumen guionado. */
+async function buildTurn(files: Record<string, string>, summary = 'Cambios de prueba', userText = 'Hacé cambios') {
+  fake.script([...Object.entries(files).map(([path, content]) => ({ tool: 'write_file', input: { path, content } })), { text: 'Listo.' }])
+  fake.script([{ text: summary }])
+  return collect(engine.send({ text: userText, attachmentIds: [] }))
+}
+
+describe('start', () => {
+  it('produce el primer mensaje del asistente en etapa brief', async () => {
+    fake.script([{ text: 'Hola. ¿Para quién es el sitio?' }])
+    const events = await collect(engine.start())
+    expect(text(events)).toBe('Hola. ¿Para quién es el sitio?')
+    const done = events.at(-1)!
+    expect(done.type).toBe('done')
+    const msgs = engine.messages.active()
+    expect(msgs.map((m) => m.role)).toEqual(['system', 'assistant'])
+    expect(msgs[1]).toMatchObject({ status: 'complete', model: 'fake:basic', parts: [{ type: 'text', text: 'Hola. ¿Para quién es el sitio?' }] })
+    expect(done).toEqual({ type: 'done', messageId: msgs[1]!.id })
+    expect(fake.calls[0]!.tools?.map((t) => t.name).sort()).toEqual(['list_files', 'read_file', 'save_brief'])
+    expect(promptOf(0)).toContain('Etapa actual: brief')
+    expect(fake.calls[0]!.providerOptions).toMatchObject({ fake: { effort: 'medium' } })
+    expect(engine.running).toBeNull()
+  })
+
+  it('no actúa si ya hay mensajes', async () => {
+    fake.script([{ text: 'Hola.' }])
+    await collect(engine.start())
+    expect(() => engine.start()).toThrow(ConflictError)
+  })
+
+  it('sin modelo elegido o sin clave del proveedor → NoModelError', () => {
+    deps.settings.set('currentModel', null)
+    expect(() => engine.start()).toThrow(NoModelError)
+    deps.settings.set('currentModel', 'openai:gpt-5.5')
+    expect(() => engine.send({ text: 'hola', attachmentIds: [] })).toThrow(NoModelError)
+    expect(engine.messages.active()).toEqual([])
+  })
+})
+
+describe('brief', () => {
+  it('save_brief emite brief-pending y la etapa cambia solo con confirmBrief', async () => {
+    const brief = { audience: 'Familias que buscan colegio', goal: 'Que agenden una visita', references: [], tone: 'cercano' }
+    fake.script([{ tool: 'save_brief', input: brief }, { text: '¿Lo confirmás?' }])
+    const events = await collect(engine.send({ text: 'Eso es todo', attachmentIds: [] }))
+    expect(events).toContainEqual({ type: 'brief-pending', brief })
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool-end', output: expect.objectContaining({ saved: true }) }))
+    expect(engine.conversation.state()).toMatchObject({ stage: 'brief', briefConfirmed: false })
+    engine.confirmBrief()
+    expect(engine.conversation.state()).toMatchObject({ stage: 'proposals', briefConfirmed: true })
+  })
+
+  it('el modelo no puede escribir archivos en etapa brief', async () => {
+    fake.script([{ tool: 'write_file', input: { path: 'index.html', content: 'x' } }, { text: 'No pude.' }])
+    const events = await collect(engine.send({ text: 'Escribí el sitio ya', attachmentIds: [] }))
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool-end', error: expect.stringContaining('write_file') }))
+    expect(events.some((e) => e.type === 'node')).toBe(false)
+    expect(deps.store.tree().nodes).toEqual([])
+  })
+})
+
+describe('turnos de desarrollo', () => {
+  it('turno que escribe archivos cierra exactamente un nodo', async () => {
+    toBuild()
+    const events = await buildTurn({ 'index.html': '<h1>Hola</h1>', 'styles.css': '@import "tailwindcss";' }, 'Portada con saludo')
+    const nodes = events.filter((e) => e.type === 'node')
+    expect(nodes).toHaveLength(1)
+    const tree = deps.store.tree()
+    expect(tree.nodes).toHaveLength(1)
+    const node = tree.nodes[0]!
+    expect(tree.draftId).toBe(node.id)
+    expect(node).toMatchObject({ parentId: null, summary: 'Portada con saludo', hasErrors: false })
+    expect(Object.keys(node.manifest)).toEqual(['_derived/site.css', 'index.html', 'styles.css'])
+    const msg = engine.messages.active().at(-1)!
+    expect(node.messageId).toBe(msg.id)
+    expect(msg).toMatchObject({ role: 'assistant', status: 'complete', nodeId: node.id })
+    expect(msg.parts).toEqual([
+      { type: 'tool', id: expect.any(String), name: 'write_file', input: { path: 'index.html', content: '<h1>Hola</h1>' }, output: { path: 'index.html', bytes: 13 } },
+      { type: 'tool', id: expect.any(String), name: 'write_file', input: { path: 'styles.css', content: '@import "tailwindcss";' }, output: expect.any(Object) },
+      { type: 'text', text: 'Listo.' },
+    ])
+    expect(events.map((e) => e.type)).toEqual(expect.arrayContaining(['tool-start', 'tool-end', 'node', 'done']))
+    expect(events.findIndex((e) => e.type === 'node')).toBeLessThan(events.findIndex((e) => e.type === 'done'))
+    expect(activeStagings()).toEqual([])
+  })
+
+  it('el resumen se recorta a 80 caracteres y una línea', async () => {
+    toBuild()
+    await buildTurn({ 'index.html': '<p>a</p>' }, `"${'x'.repeat(120)}"\nsegunda línea`)
+    const summary = deps.store.draft()!.summary
+    expect(summary.length).toBeLessThanOrEqual(80)
+    expect(summary).not.toContain('\n')
+    expect(summary.startsWith('xxx')).toBe(true)
+  })
+
+  it('si el resumen falla, se deriva de los archivos cambiados', async () => {
+    toBuild()
+    fake.script([{ tool: 'write_file', input: { path: 'contacto.html', content: '<p>c</p>' } }, { text: 'Listo.' }])
+    const events = await collect(engine.send({ text: 'Agregá contacto', attachmentIds: [] }))
+    expect(events.at(-1)!.type).toBe('done')
+    expect(deps.store.draft()!.summary).toContain('contacto.html')
+  })
+
+  it('turno sin escrituras no crea nodo', async () => {
+    toBuild()
+    fake.script([{ tool: 'list_files', input: {} }, { text: 'No hay archivos todavía.' }])
+    const events = await collect(engine.send({ text: '¿Qué hay?', attachmentIds: [] }))
+    expect(events.some((e) => e.type === 'node')).toBe(false)
+    expect(deps.store.tree().nodes).toEqual([])
+    expect(fake.calls).toHaveLength(2) // sin llamada de resumen
+    expect(engine.messages.active().at(-1)).toMatchObject({ status: 'complete', nodeId: null })
+  })
+
+  it('sin manual de estilo la escritura falla y no hay nodo', async () => {
+    toBuild('')
+    fake.script([{ tool: 'write_file', input: { path: 'index.html', content: 'x' } }, { text: 'Primero el manual.' }])
+    const events = await collect(engine.send({ text: 'Dale', attachmentIds: [] }))
+    expect(events).toContainEqual(expect.objectContaining({ type: 'tool-end', error: 'Primero llamá save_style_guide' }))
+    expect(deps.store.tree().nodes).toEqual([])
+    expect(promptOf(0)).toContain('save_style_guide')
+  })
+
+  it('error del proveedor a mitad: sin nodo, mensaje error, borrador intacto', async () => {
+    toBuild()
+    const base = await commitSite(deps.store, { 'index.html': '<p>base</p>' })
+    engine.conversation.setLastDraft(base.id)
+    fake.script([{ tool: 'write_file', input: { path: 'index.html', content: '<p>roto</p>' } }, { text: 'Sigo ' }, { error: 'proveedor caído' }])
+    const events = await collect(engine.send({ text: 'Cambiá la portada', attachmentIds: [] }))
+    expect(events.at(-1)).toEqual({ type: 'error', message: 'proveedor caído' })
+    expect(deps.store.tree().nodes.map((n) => n.id)).toEqual([base.id])
+    expect(deps.store.draft()!.id).toBe(base.id)
+    expect(deps.store.getBlob(deps.store.draft()!.manifest['index.html']!).toString()).toBe('<p>base</p>')
+    const msg = engine.messages.active().at(-1)!
+    expect(msg).toMatchObject({ role: 'assistant', status: 'error', nodeId: null })
+    expect(msg.parts).toContainEqual({ type: 'text', text: 'Sigo ' })
+    expect(engine.running).toBeNull()
+    expect(engine.conversation.state().runningMessageId).toBeNull()
+    expect(activeStagings()).toEqual([])
+  })
+
+  it('stop a mitad: sin nodo, mensaje aborted', async () => {
+    toBuild()
+    fake.script([{ tool: 'write_file', input: { path: 'index.html', content: '<p>x</p>' } }, { text: 'una respuesta larga con muchas palabras para poder cortarla a mitad' }])
+    const events: ChatEvent[] = []
+    for await (const e of engine.send({ text: 'Hacelo', attachmentIds: [] })) {
+      events.push(e)
+      if (e.type === 'text-delta') expect(engine.stop()).toBe(true)
+    }
+    expect(events.at(-1)).toMatchObject({ type: 'error', code: 'aborted' })
+    expect(deps.store.tree().nodes).toEqual([])
+    expect(engine.messages.active().at(-1)).toMatchObject({ status: 'aborted', nodeId: null })
+    expect(engine.running).toBeNull()
+    expect(activeStagings()).toEqual([])
+    expect(engine.stop()).toBe(false)
+  })
+
+  it('el turno sigue aunque el cliente deje de leer', async () => {
+    toBuild()
+    fake.script([{ tool: 'write_file', input: { path: 'index.html', content: '<p>x</p>' } }, { text: 'Listo, quedó.' }])
+    fake.script([{ text: 'Portada' }])
+    for await (const e of engine.send({ text: 'Hacelo', attachmentIds: [] })) {
+      if (e.type === 'tool-start') break
+    }
+    await engine.idle()
+    expect(deps.store.tree().nodes).toHaveLength(1)
+    expect(engine.messages.active().at(-1)).toMatchObject({ status: 'complete', parts: expect.arrayContaining([{ type: 'text', text: 'Listo, quedó.' }]) })
+  })
+
+  it('subscribe se engancha a un turno en curso con resync primero', async () => {
+    fake.script([{ text: 'una respuesta con varias palabras para que dure un poco' }])
+    const first = engine.send({ text: 'hola', attachmentIds: [] })
+    const late = engine.subscribe()
+    expect(late).not.toBeNull()
+    const [a, b] = await Promise.all([collect(first), collect(late!)])
+    expect(b[0]).toEqual({ type: 'resync' })
+    expect(b.at(-1)).toEqual(a.at(-1))
+    expect(engine.subscribe()).toBeNull()
+  })
+
+  it('arranque con running colgado lo marca aborted', () => {
+    const m = engine.messages.insert({ role: 'assistant', parts: [{ type: 'text', text: 'a medias' }], status: 'streaming', model: 'fake:basic' })
+    engine.conversation.setRunning(m.id)
+    const fresh = new Engine(deps)
+    expect(fresh.running).toBeNull()
+    expect(fresh.conversation.state().runningMessageId).toBeNull()
+    expect(fresh.messages.get(m.id)).toMatchObject({ status: 'aborted', parts: [{ type: 'text', text: 'a medias' }] })
+  })
+
+  it('segundo send durante un turno → BusyError', async () => {
+    fake.script([{ text: 'una respuesta con varias palabras para que dure un poco' }])
+    const first = engine.send({ text: 'hola', attachmentIds: [] })
+    expect(engine.running).not.toBeNull()
+    expect(() => engine.send({ text: 'otra', attachmentIds: [] })).toThrow(BusyError)
+    expect(() => engine.regenerate('x')).toThrow(BusyError)
+    await collect(first)
+    expect(engine.messages.active().filter((m) => m.role === 'user')).toHaveLength(1)
+  })
+
+  it('la historia llega al modelo: mensajes previos y resultados de herramientas', async () => {
+    toBuild()
+    await buildTurn({ 'index.html': '<p>uno</p>' }, 'Uno', 'primer pedido')
+    fake.script([{ text: 'ok' }])
+    await collect(engine.send({ text: 'segundo pedido', attachmentIds: [] }))
+    const p = lastPrompt()
+    expect(p).toContain('primer pedido')
+    expect(p).toContain('tool-result')
+    expect(p).toContain('segundo pedido')
+    expect(p).toContain('index.html')
+  })
+})
+
+describe('regenerar, editar y notas de sistema', () => {
+  it('regenerate de un mensaje con nodo abre rama desde su padre', async () => {
+    toBuild()
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B', 'agregá b')
+    const n2 = deps.store.draft()!
+    const m2 = engine.messages.active().at(-1)!
+    expect(m2.nodeId).toBe(n2.id)
+
+    fake.script([{ tool: 'write_file', input: { path: 'c.html', content: 'c' } }, { text: 'Otra versión.' }])
+    fake.script([{ text: 'C' }])
+    const events = await collect(engine.regenerate(m2.id))
+    const n3 = (events.find((e) => e.type === 'node') as Extract<ChatEvent, { type: 'node' }>).node
+    expect(n3.parentId).toBe(n1.id)
+    expect(Object.keys(n3.manifest)).toContain('a.html')
+    expect(Object.keys(n3.manifest)).not.toContain('b.html')
+    expect(deps.store.tips().map((n) => n.id).sort()).toEqual([n2.id, n3.id].sort())
+    expect(engine.messages.get(m2.id)!.superseded).toBe(true)
+    const active = engine.messages.active()
+    expect(active.filter((m) => m.role === 'user').map((m) => m.parts)).toEqual([
+      [{ type: 'text', text: 'Hacé cambios' }],
+      [{ type: 'text', text: 'agregá b' }],
+    ])
+    expect(lastPrompt()).toContain('agregá b')
+    expect(lastPrompt()).not.toContain('b.html')
+    expect(lastPrompt()).not.toContain('El borrador ahora está')
+  })
+
+  it('editAndResend reemplaza el pedido y también abre rama', async () => {
+    toBuild()
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B', 'agregá b')
+    const u2 = engine.messages.active().filter((m) => m.role === 'user').at(-1)!
+
+    fake.script([{ tool: 'write_file', input: { path: 'd.html', content: 'd' } }, { text: 'Hecho.' }])
+    fake.script([{ text: 'D' }])
+    const events = await collect(engine.editAndResend(u2.id, 'mejor agregá d'))
+    const node = (events.find((e) => e.type === 'node') as Extract<ChatEvent, { type: 'node' }>).node
+    expect(node.parentId).toBe(n1.id)
+    expect(engine.messages.get(u2.id)!.superseded).toBe(true)
+    const users = engine.messages.active().filter((m) => m.role === 'user')
+    expect(users.at(-1)!.parts).toEqual([{ type: 'text', text: 'mejor agregá d' }])
+    expect(lastPrompt()).not.toContain('agregá b')
+  })
+
+  it('editAndResend solo sobre mensajes del usuario; ids inexistentes → ConflictError', () => {
+    expect(() => engine.editAndResend('nada', 'x')).toThrow(ConflictError)
+    expect(() => engine.regenerate('nada')).toThrow(ConflictError)
+    const a = engine.messages.insert({ role: 'assistant', parts: [], status: 'complete', model: null })
+    expect(() => engine.editAndResend(a.id, 'x')).toThrow(ConflictError)
+  })
+
+  it('tras undo externo el siguiente turno recibe la nota de sistema', async () => {
+    toBuild()
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B')
+    deps.store.undo()
+    fake.script([{ text: 'Releo.' }])
+    await collect(engine.send({ text: 'seguimos', attachmentIds: [] }))
+    expect(lastPrompt()).toContain(`El borrador ahora está en el nodo ${n1.id}. Archivos distintos: b.html. Releé antes de editar.`)
+    const note = engine.messages.active().filter((m) => m.role === 'system').at(-1)!
+    expect(note.parts[0]).toMatchObject({ type: 'text', text: expect.stringContaining(n1.id) })
+    // Ya avisado: el turno siguiente no repite la nota.
+    fake.script([{ text: 'ok' }])
+    await collect(engine.send({ text: 'otra cosa', attachmentIds: [] }))
+    const notes = engine.messages.active().filter((m) => m.role === 'system')
+    expect(notes.filter((m) => JSON.stringify(m.parts).includes('El borrador ahora está'))).toHaveLength(1)
+  })
+
+  it('nodo con error de plantilla se crea con hasErrors y el evento lo informa', async () => {
+    toBuild()
+    const events = await buildTurn({ 'index.html': '{% if %}roto' }, 'Portada rota')
+    const node = (events.find((e) => e.type === 'node') as Extract<ChatEvent, { type: 'node' }>).node
+    expect(node.hasErrors).toBe(true)
+    expect(node.errors[0]).toMatch(/index\.html/)
+    expect(deps.store.draft()!.id).toBe(node.id)
+    expect(events.at(-1)!.type).toBe('done')
+    fake.script([{ text: 'Lo arreglo.' }])
+    await collect(engine.send({ text: 'seguí', attachmentIds: [] }))
+    expect(lastPrompt()).toContain(`La versión ${node.id} tiene errores`)
+    expect(lastPrompt()).toContain(node.errors[0]!.slice(0, 20))
+  })
+
+  it('límite de ramas: error con código branch_limit, mensaje error y sin nodo', async () => {
+    toBuild()
+    deps.settings.set('maxBranches', 1)
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B')
+    deps.store.goto(n1.id)
+    fake.script([{ tool: 'write_file', input: { path: 'c.html', content: 'c' } }, { text: 'ok' }])
+    fake.script([{ text: 'C' }])
+    const events = await collect(engine.send({ text: 'otra rama', attachmentIds: [] }))
+    expect(events.at(-1)).toMatchObject({ type: 'error', code: 'branch_limit' })
+    expect(deps.store.tree().nodes).toHaveLength(2)
+    expect(engine.messages.active().at(-1)).toMatchObject({ status: 'error', nodeId: null })
+    expect(activeStagings()).toEqual([])
+  })
+
+  it('límite de profundidad de bifurcación: código fork_depth', async () => {
+    toBuild()
+    deps.settings.set('maxForkDepth', 0)
+    await buildTurn({ 'a.html': 'a' }, 'A')
+    const n1 = deps.store.draft()!
+    await buildTurn({ 'b.html': 'b' }, 'B')
+    deps.store.goto(n1.id)
+    fake.script([{ tool: 'write_file', input: { path: 'c.html', content: 'c' } }, { text: 'ok' }])
+    fake.script([{ text: 'C' }])
+    const events = await collect(engine.send({ text: 'otra rama', attachmentIds: [] }))
+    expect(events.at(-1)).toMatchObject({ type: 'error', code: 'fork_depth' })
+  })
+})
+
+describe('buildSystemPrompt', () => {
+  const base = { stage: 'build' as const, brief: null, styleGuide: '# M', fileList: ['index.html', '_partials/pie.html'], draftId: 'n1' }
+
+  it('incluye convenciones del árbol, escape de Liquid, rutas privadas y patrones a evitar', () => {
+    const p = buildSystemPrompt({ ...base, locale: 'es' })
+    expect(p).toContain('_partials/<nombre>.html')
+    expect(p).toContain('{{ x | raw }}')
+    expect(p).toMatch(/escapa la salida por defecto/)
+    expect(p).toMatch(/empieza con `_` es privada/)
+    expect(p).toContain('/preview/<token>/<nodeId>/')
+    expect(p).toMatch(/Gradientes violetas/)
+    expect(p).toMatch(/tres columnas con íconos/)
+    expect(p).toMatch(/Inter/)
+    expect(p).toContain('index.html')
+    expect(p).toContain('n1')
+  })
+
+  it('brief: guía con público, objetivo, referencias y tono antes de save_brief', () => {
+    const p = buildSystemPrompt({ ...base, stage: 'brief', styleGuide: null, locale: 'es' })
+    for (const w of ['público', 'objetivo', 'referencias', 'tono', 'save_brief']) expect(p).toContain(w)
+  })
+
+  it('build sin manual pide save_style_guide primero; inglés disponible', () => {
+    expect(buildSystemPrompt({ ...base, styleGuide: null, locale: 'es' })).toMatch(/primera acción es `save_style_guide`/)
+    const en = buildSystemPrompt({ ...base, styleGuide: null, locale: 'en' })
+    expect(en).toMatch(/first action is `save_style_guide`/)
+    expect(en).toMatch(/escapes output by default/)
+  })
+})

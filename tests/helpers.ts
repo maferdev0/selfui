@@ -7,6 +7,7 @@ import { ensureInstallToken } from '../src/server/auth/install.js'
 import { VersionStore } from '../src/server/versions/store.js'
 import { LlmRegistry } from '../src/server/llm/providers.js'
 import { FakeProvider } from '../src/server/llm/fake.js'
+import { Engine } from '../src/server/chat/engine.js'
 
 export function makeDeps(overrides: Partial<Deps> = {}): Deps {
   const config = loadConfig({ SITE_HOST: 'mafer.dev', DATA_DIR: ':memory:' })
@@ -14,7 +15,8 @@ export function makeDeps(overrides: Partial<Deps> = {}): Deps {
   const masterKey = Buffer.alloc(32, 1)
   const settings = new Settings(db)
   const store = new VersionStore(db, ':memory:', settings)
-  return { config, db, settings, masterKey, keys: new ProviderKeys(db, masterKey), store, llm: new LlmRegistry({ fake: new FakeProvider() }), ...overrides }
+  const base = { config, db, settings, masterKey, keys: new ProviderKeys(db, masterKey), store, llm: new LlmRegistry({ fake: new FakeProvider() }), ...overrides }
+  return { ...base, engine: overrides.engine ?? new Engine(base) }
 }
 
 /** Instala un usuario en `deps` y devuelve el valor de la cabecera Cookie de su sesión. */

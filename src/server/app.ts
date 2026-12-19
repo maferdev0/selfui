@@ -9,8 +9,9 @@ import type { VersionStore } from './versions/store.js'
 import { createModelRoutes, type LlmRegistry } from './llm/providers.js'
 import { previewApp, siteApp } from './site/serve.js'
 import { submissionsApp } from './site/forms.js'
+import type { Engine } from './chat/engine.js'
 
-export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys; store: VersionStore; llm: LlmRegistry }
+export type Deps = { config: Config; db: Db; settings: Settings; masterKey: Buffer; keys: ProviderKeys; store: VersionStore; llm: LlmRegistry; engine: Engine }
 
 function createAdmin(deps: Deps): Hono {
   const admin = new Hono()
