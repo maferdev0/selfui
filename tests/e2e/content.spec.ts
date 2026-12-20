@@ -150,7 +150,7 @@ test('envíos: lo que manda un visitante se ve como texto, sin enlaces; se borra
   await expect(table.locator('a, b')).toHaveCount(0)
 
   await row.getByRole('button', { name: 'Marcar leído' }).click()
-  await expect(table.getByRole('row').filter({ hasText: '<b>Ana</b>' }).getByText('Leído')).toBeVisible()
+  await expect(table.getByRole('row').filter({ hasText: '<b>Ana</b>' }).getByText('Leído', { exact: true })).toBeVisible()
   await table.getByRole('row').filter({ hasText: '<b>Ana</b>' }).getByRole('button', { name: 'Borrar' }).click()
   await page.getByRole('dialog', { name: 'Borrar envío' }).getByRole('button', { name: 'Borrar envío' }).click()
   await expect(page.getByText('Sin envíos en este formulario.')).toBeVisible()
