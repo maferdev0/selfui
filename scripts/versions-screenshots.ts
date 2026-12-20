@@ -1,5 +1,5 @@
 /**
- * Capturas del árbol de versiones (docs/design/versions-{linear,forks,nested,compare}-{light,dark}.png),
+ * Capturas del árbol de versiones (docs/design/versions-{linear,forks,nested,compare,publish,errors}-{light,dark}.png),
  * a 2x, con un historial armado por la API sobre el proveedor simulado.
  * Uso: npx tsx scripts/versions-screenshots.ts
  */
@@ -128,6 +128,27 @@ try {
   await p.getByRole('treeitem').filter({ hasText: 'Pizarrón: el nombre' }).and(p.locator('[data-kind="node"]')).click()
   await p.getByRole('region', { name: 'Comparación' }).waitFor()
   await capture(p, 'compare')
+
+  // 5. El diálogo de publicar, sobre el árbol.
+  await p.goto(`${ADMIN}/versions`)
+  await p.getByRole('tree').waitFor()
+  for (const theme of ['light', 'dark'] as const) {
+    // Con el diálogo abierto el resto de la página queda inerte: el tema se elige antes de abrirlo.
+    await p.getByRole('radio', { name: theme === 'light' ? 'Claro' : 'Oscuro' }).check()
+    await p.getByRole('button', { name: 'Publicar', exact: true }).first().click()
+    await p.getByRole('dialog').waitFor()
+    await p.mouse.move(0, 0)
+    await p.waitForTimeout(600)
+    await p.screenshot({ path: `docs/design/versions-publish-${theme}.png` })
+    await p.keyboard.press('Escape')
+  }
+
+  // 6. Un borrador con errores (una página sin meta viewport): el aviso bajo la cabecera y la lista en su ficha.
+  await change(p, '<!doctype html><html lang="es"><title>Sin viewport</title><h1>Rueda Libre</h1></html>', 'Portada sin meta viewport')
+  await p.goto(`${ADMIN}/versions`)
+  await p.locator('#draft-errors').getByRole('link', { name: 'Ver en Versiones' }).click()
+  await p.locator('.vpanel-errors').waitFor()
+  await capture(p, 'errors')
   await context.close()
 } finally {
   await browser.close()

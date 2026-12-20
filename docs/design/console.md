@@ -1,112 +1,113 @@
 # Consola de selfui — sistema visual
 
-Estado: primera pasada (Tarea 14). Muestras: `console-sample-light.png`, `console-sample-dark.png`
-(pantalla de puesta en marcha a 2x; se regeneran con `npx tsx scripts/design-screenshots.ts`).
+Referencia: el lenguaje de diseño **Geist** (tipografía Geist, escala de grises neutra, filetes de
+1 px, esquinas suaves). La consola es una herramienta de trabajo diario: blanco o negro puros,
+información densa y alineada, color solo donde hay un estado que leer. Todo sale de
+`src/web/styles/tokens.css`; `styles/app.css` solo arma componentes con esos tokens.
 
-## Dirección: la mesa de pruebas de una imprenta
+Muestras (2x, se regeneran con los scripts de `scripts/`, ver cada sección):
+`install-light.png`, `console-sample-{light,dark}.png` (`npx tsx scripts/design-screenshots.ts`).
 
-La consola es un lugar de trabajo donde se revisa y se aprueba algo que se va a publicar. Eso es
-exactamente lo que hace una mesa de pruebas: pliegos sobre papel, filetes, marcas de corte, notas
-al margen y un rojo de corrector que solo aparece donde hay que mirar. Se eligió esta dirección
-porque:
+## Estructura
 
-- **Evita la convergencia** que el proyecto existe para evitar: nada de tarjetas redondeadas con
-  sombra, gradientes violetas, grillas de tres columnas con íconos ni Inter. Cada decisión de
-  abajo descarta una de esas costumbres en vez de suavizarla.
-- **Tiene un vocabulario propio y finito** (filete, pliego, nota al margen, sello, pie de
-  imprenta) que las tareas siguientes pueden aplicar sin inventar: el árbol de versiones son
-  pruebas sucesivas de un pliego; "publicado" es el sello de aprobado.
-- **Es densa por naturaleza.** Una herramienta que se usa todos los días necesita información a la
-  vista, alineada a la izquierda, no aire decorativo.
-
-## Estructura de página (`ui/Sheet.tsx`)
-
-- **Cabecera**: marca de registro (⊕ dibujada en SVG) + `selfui` en Archivo ancho y pesado; al lado,
-  en mono, `consola · <host>`. Un filete de tinta la separa de la mesa.
-- **Mesa de tres columnas**: índice (13.5 rem) · columna principal (40 rem) · notas al margen.
-  Los límites son filetes finos, no cajas. La columna principal lleva **marcas de corte** en las
-  cuatro esquinas. Bajo todo, una **retícula visible**: renglones de 24 px al 4–5 % de la tinta,
-  el pautado de una mesa de armado.
-- **Notas al margen**: la ayuda no va en tooltips ni en cajas; va al margen, en mono, con un
-  pequeño filete guía, como las anotaciones de un corrector.
-- **Pie de imprenta** (slug): versión, fecha y, a la derecha, tema (Auto/Claro/Oscuro) e idioma
-  (ES/EN). Son controles de trabajo, no de marketing: van donde un impresor pondría los datos del
-  trabajo.
-- Por debajo de 1100 px las notas pasan bajo la columna; por debajo de 720 px el índice se vuelve
-  una tira horizontal.
+- **Páginas de entrada** (`ui/Sheet.tsx`: instalar, acceso, puesta en marcha): barra superior de
+  56 px con el signo, `selfui` y una pill en mono con `consola · <host>`; debajo, tres columnas
+  centradas (pasos · columna principal de 40 rem · notas en gris) y el pie con tema e idioma.
+  Por debajo de 1100 px las notas pasan bajo la columna; por debajo de 720 px los pasos son una
+  fila.
+- **Consola** (`routes/Console.tsx`): barra superior con el signo, una barra inclinada gris y el
+  nombre del sitio (ruta del tipo «signo / sitio»), la pill del host, y a la derecha
+  deshacer/rehacer, el borrador, **Publicar** (botón primario) y Salir. Debajo, las secciones como
+  **pestañas subrayadas**: texto gris, la actual en tinta con un subrayado de 2 px; al pasar, un
+  fondo gris redondeado detrás del rótulo. Cada pantalla abre con una **barra de herramientas** de
+  48 px (nombre de la sección y datos en mono, o las etapas y el modelo en el chat).
+- **Pie**: versión y fecha en mono gris; a la derecha, tema (Auto/Claro/Oscuro) e idioma (ES/EN)
+  como controles segmentados chicos.
 
 ## Tipografía
 
 | Uso | Fuente | Detalle |
 | --- | --- | --- |
-| Texto, títulos, controles | **Archivo** (variable: peso 100–900, ancho 62–125) | Grotesca de Omnibus-Type, con raíz en las grotescas de imprenta del XIX. El eje de ancho es la clave: títulos de pantalla en ancho 108 y peso 750, marca en 118/800, rótulos de campos y cabeceras de tabla en versalitas **condensadas** (72) — los "tags" de un pliego. |
-| Metadatos | **IBM Plex Mono** 400/500 | Ids, últimos 4 de una clave, fechas, versiones, sellos, antetítulos ("02 / 03 — PUESTA EN MARCHA"), notas al margen. Todo lo que es dato y no discurso. |
+| Interfaz, títulos, texto | **Geist** (variable, 100–900) | Base 14 px. Pesos 400 / 500 / 600. Títulos con tracking negativo: −0.02 em (h3, títulos de fila) y −0.035 em (h1, h2). |
+| Código, ids, metadatos | **Geist Mono** (variable) | Ids de versión, horas, tamaños, rutas, nombres de herramientas, código. Todo lo que es dato. |
 
-Las dos se instalan desde npm (`@fontsource-variable/archivo`, `@fontsource/ibm-plex-mono`) y Vite
-las empaqueta con hash en `dist/web/assets`: nada se pide a un CDN. Se descartaron Inter,
-Roboto, Space Grotesk y Poppins (convergencia), y una serif de lectura para la interfaz (pierde a
-tamaños de control; queda como opción para el texto largo del chat si hiciera falta).
+Las dos son SIL OFL y se instalan desde npm (`@fontsource-variable/geist`,
+`@fontsource-variable/geist-mono`); Vite las empaqueta con hash en `dist/web/assets`, sin CDN.
 
-Escala (rem a 16 px): 11 micro · 12.5 meta · 14 controles · 15 cuerpo · 17 bajada · 20 h3 ·
-28 h2 · 40 título. Interlineado 1.08 en títulos, 1.5 en texto.
+Escala (`--text-*`, rem a 16 px): 12 xs · 13 sm (mono) · **14 base** · 16 md · 20 lg · 24 xl ·
+32 2xl. Interlineado 1.2 en títulos, 1.43 en la interfaz, 1.6 en texto corrido y código.
 
 ## Color
 
-Un solo acento, reservado para **estado**. Ningún color decora.
+Escala de grises de Geist, en espejo entre claro y oscuro. **Los grises claros nunca son texto.**
 
-| Token | Claro | Oscuro | Contraste sobre papel |
+| Token | Claro | Oscuro | Uso · contraste sobre el fondo |
 | --- | --- | --- | --- |
-| `--paper` | `#f1ece1` papel cálido | `#0f0f0e` negro cálido (no gris azulado) | — |
-| `--paper-raised` (campos) | `#faf7f0` | `#171715` | — |
-| `--ink` | `#1c1a16` | `#e8e3d7` | 14.7 / 15.0 |
-| `--ink-2` | `#5b5547` | `#a8a294` | 6.3 / 7.5 |
-| `--ink-3` (pistas, meta) | `#6b6556` | `#8e897d` | 4.9 / 5.5 |
-| `--rule-strong` (borde de controles) | `#878072` | `#6c685f` | ≥ 3:1 (WCAG 1.4.11) |
-| `--accent` rojo de corrector | `#c2361c` | `#ff6a47` | 4.6 / 6.8 |
+| `--bg` | `#fff` | `#000` | fondo |
+| `--bg-subtle` | `#fafafa` | `#111` | paneles laterales, código, pie de diálogos, cabecera de tabla |
+| `--bg-hover` | `#f2f2f2` | `#1a1a1a` | fila o control bajo el puntero, segmento elegido, globo de la persona |
+| `--fg` | `#000` | `#fff` | texto · 21:1 |
+| `--fg-2` | `#444` | `#999` | texto secundario · 9.7 / 7.4 |
+| `--fg-3` | `#666` | `#888` | metadatos, ayudas, rótulos · 5.7 / 5.9 (5.1 / 4.9 sobre `--bg-hover`) |
+| `--gray-4` | `#888` | `#666` | **solo no-texto**: borde de campos (3.5 / 3.7, WCAG 1.4.11), deshabilitado |
+| `--gray-5` | `#999` | `#444` | **solo decoración**: líneas del árbol, puntos neutros |
+| `--border` | `#eaeaea` | `#333` | filetes de 1 px |
+| `--blue` / `--blue-text` | `#0070f3` / `#0060d1` | `#3291ff` / `#52a8ff` | foco, puntos, nodo publicado / enlaces y texto azul (5.2 sobre su tinte; 7.0 en oscuro) |
+| `--red` / `--red-text` | `#e00` / `#c50000` | `#f33` / `#ff5c5c` | punto y borde de error / texto de error (5.5 sobre su tinte; 6.1 en oscuro) |
+| `--amber` | `#f5a623` | `#f5a623` | **solo puntos**: en curso, borrador, nuevo |
+| `--green` | `#0cce6b` | `#0cce6b` | **solo puntos**: guardado, listo, herramienta hecha |
 
-Todo par texto/fondo cumple WCAG AA (4.5:1) en ambos temas; los bordes de controles, 3:1.
+Todo texto cumple AA (4.5:1) en los dos temas, también sobre los tintes azul y rojo; los bordes de
+los campos, 3:1. El azul y el rojo puros (`#0070f3`, `#e00`) dan 4.5 sobre blanco pero no sobre
+`#fafafa`: por eso el texto usa las variantes `-text`.
 
-## Sellos de estado (`ui/Stamp.tsx`)
+## Forma
 
-Rectángulos en mono versalitas, como un sello de goma. **El texto siempre dice el estado**; la
-forma lo refuerza y el color va tercero:
+- **Esquinas**: 4 px en piezas chicas (código en línea, segmentos), **6 px** en botones y campos,
+  **8 px** en paneles, tablas, tarjetas y menús, **12 px** en diálogos, el compositor y las
+  tarjetas grandes (brief, propuestas); **pills** totalmente redondeadas para los estados.
+- **Sombras**: solo en lo que flota (diálogos, menús) y una sombra de 1 px en la vista previa, el
+  brief y el compositor. Lo demás es plano, separado por filetes.
 
-- `draft` — filete **discontinuo**, tinta secundaria (BORRADOR, PRUEBAS).
-- `published` — **lleno** de acento, texto en papel (PUBLICADO). El único uso "fuerte" del rojo.
-- `error` — texto en acento con **rayado diagonal** de fondo (ERROR).
-- `ok` — filete de tinta (GUARDADA).
-- `muted` — sin filete, tinta terciaria (SIN CLAVE).
+## Componentes (`ui/` y `styles/app.css`)
 
-El acento también marca: el paso en curso del índice (barra a la izquierda) y el campo con error
-(borde + barra interior + mensaje con ✕). Nunca botones, enlaces ni fondos.
-
-## Controles (`ui/`)
-
-- **Botones**: esquinas a 1 px (el filo de un papel cortado), sin sombra. Primario = bloque de
-  tinta; secundario = filete de tinta; discreto = texto subrayado. La flecha (→) solo en acciones
-  que avanzan. Al presionar bajan 1 px.
-- **Campos**: rótulo arriba en versalitas condensadas, caja con filete de 3:1 sobre papel más
-  claro, pista debajo en mono, error encima de la pista. Etiqueta real (`<label for>`), pista y
-  error enlazados por `aria-describedby`, `aria-invalid`.
-- **Elección** (idioma, tema): radios nativos con aspecto de regleta; la opción elegida va en
-  bloque de tinta. Teclado con flechas, como cualquier grupo de radios.
-- **Tabla**: cabecera en versalitas sobre filete de tinta; filas separadas por filetes finos;
-  datos en mono cuando son datos.
-- **Aviso**: filete grueso a la izquierda sobre papel hundido, rótulo en mono. Los errores con
-  `role="alert"`.
-- **Diálogo**: `<dialog>` nativo (foco atrapado, Esc), filete de tinta, papel atenuado detrás,
-  sin sombra.
+- **Botones**: 32 px de alto (44 con dedo), peso 500, radio 6. *Primario*: tinta llena con el
+  texto del color del fondo (negro en claro, blanco en oscuro). *Secundario*: fondo con borde de
+  1 px; al pasar, gris y borde más oscuro. *Terciario* (`quiet`): solo texto gris, con fondo gris
+  al pasar. Deshabilitado: fondo `--bg-subtle`, texto `--gray-4`. En el compositor, botones en pill.
+- **Campos**: 40 px, borde `--gray-4`, radio 6; al enfocar, borde de tinta y anillo azul de 2 px.
+  Rótulo arriba (13 px, 500), ayuda abajo en gris, error en rojo con ✕ y borde rojo. Etiqueta real,
+  `aria-describedby`, `aria-invalid`.
+- **Control segmentado** (idioma, tema, esfuerzo, dispositivo): grupo con borde y 2 px de aire; el
+  segmento elegido lleno de gris con un borde interior de 3:1 y peso 500. Son radios nativos:
+  flechas del teclado.
+- **Pills de estado** (`ui/Stamp.tsx`): punto de color + **el estado escrito**. Borrador, en curso,
+  nuevo y pruebas en ámbar; guardada, fijado y visible en verde; **Publicado** en azul con tinte;
+  **Con errores** en rojo con tinte; sin clave, leído y archivada con el punto hueco. El color nunca
+  es la única señal.
+- **Tabla**: borde de 1 px redondeado a 8, cabecera en `--bg-subtle` con rótulos grises de 13 px,
+  filas de 52 px separadas por filetes, acciones terciarias a la derecha. La fila en edición queda
+  en gris con una barra de tinta a la izquierda y el formulario abierto debajo.
+- **Avisos**: caja de radio 8 con borde; los errores con tinte rojo, borde rojo suave y el rótulo
+  con punto rojo («Con errores», «Problema»). Los errores con `role="alert"`.
+- **Diálogo**: `<dialog>` nativo centrado, radio 12, sombra y velo; título de 20 px; las acciones en
+  una franja al pie sobre `--bg-subtle`. El cuerpo se desplaza y el pie queda a la vista.
+- **Vacío**: panel con borde y el texto centrado en gris.
+- **Código y archivos**: bloque en `--bg-subtle` con borde, radio 8 y Geist Mono; resaltado sobrio
+  (palabras clave en azul, cadenas y atributos en gris, comentarios en itálica).
+- **Signo**: el de selfui, un disco lleno con la cruz de registro calada (`ui/icons.tsx`).
 
 ## Movimiento
 
-Mínimo y funcional: 90 ms en cambios de color de controles, 160 ms al abrir un diálogo, 1 px al
-presionar. Con `prefers-reduced-motion` las duraciones van a 0.
+100 ms en colores de controles, 180 ms al abrir un diálogo (aparece con una escala de 0.98), filas
+nuevas del árbol que entran 8 px y líneas que se dibujan. Con `prefers-reduced-motion`, todo a 0
+(también el pulso del punto de una herramienta en curso y el cursor del texto en vivo).
 
 ## Accesibilidad
 
-Anillo de foco de 2 px en tinta con 2 px de separación en todo lo enfocable; contraste AA en ambos
-temas; etiqueta en cada campo; el estado nunca depende solo del color; todo operable con teclado
-(formularios, tabla, radios, diálogo); `lang` del documento sigue al idioma elegido.
+Anillo de foco azul de 2 px con 2 px de separación en todo lo enfocable (en campos, el anillo va
+pegado al borde); contraste AA en ambos temas; el estado siempre escrito; todo operable con
+teclado; `lang` del documento sigue al idioma elegido.
 
 ## Tema e idioma
 
@@ -116,127 +117,104 @@ temas; etiqueta en cada campo; el estado nunca depende solo del color; todo oper
 - Idioma: el elegido en el navegador (`selfui.locale`); si no hay, `settings.locale`, que llega
   con `/api/auth/state` antes de entrar.
 
-## Chat (Tarea 15)
+## Chat
 
 Muestras a 2x en claro y oscuro: `chat-brief-*.png`, `chat-brief-card-*.png`, `chat-proposals-*.png`,
-`chat-build-*.png` (se regeneran con `npx tsx scripts/chat-screenshots.ts`, conversación guionada
-en el proveedor simulado).
+`chat-build-*.png` (`npx tsx scripts/chat-screenshots.ts`, conversación guionada en el proveedor
+simulado).
 
-- **Hoja de altura fija**: cabecera, **boleta de trabajo** (etapa 01–03 con el filete de acento
-  bajo la actual, modelo, esfuerzo, búsqueda web, compactar, "nuevas propuestas" en desarrollo y
-  el lugar `HeaderActions` para deshacer/rehacer/publicar), mesa y pie de imprenta.
-- **Mesa en dos**: la conversación (con la retícula visible) y, tras un separador de tinta que se
-  arrastra o se mueve con flechas, el panel de la etapa sobre papel hundido: la ficha del brief,
-  la hoja de contactos de propuestas o la vista previa del borrador.
-- **Transcripción**, no burbujas: cada turno lleva al margen, en mono, su número (`004`), el
-  hablante en versalitas, la hora y el modelo; el texto va en la columna. Lo que escribe la persona
-  lleva un filete grueso a la izquierda. Las notas del sistema son anotaciones plegadas.
-- **Herramientas como renglones de libro de registro**: ✓/…/✕, nombre en mono, lo esencial de la
-  entrada y el estado en versalitas; se despliegan (`<details>`) para ver entrada y resultado.
-- **Brief para confirmar**: una prueba sobre papel claro con marcas de corte por fuera, los campos
-  como tabla de ficha y "Está bien" / "Corregir".
-- **Propuestas como hoja de contactos**: cuadros con la página real reducida a escala (cada iframe
-  con su token y `sandbox`), número de cuadro (`01A`) en tinta, razón, los cuatro ejes en mono y
-  "Usar esta". Por rondas, la más nueva arriba.
-- **Código**: resaltado solo con tinta (peso, cursiva, subrayado fino), nunca colores; el botón
-  de copiar vive en una franja propia del bloque.
-- **Imágenes remotas**: una imagen `https:` en el Markdown del asistente no se pide al mostrarse
-  (sería un canal para sacar datos en la URL): queda un marcador con filete de puntos, el host y
-  el texto alternativo, y "Cargar imagen" la trae, una por una y sin recordarlo al recargar; las
-  de `/api/attachments/…` se ven enseguida.
-- **Errores** siempre en la página: avisos con filete de acento junto al compositor, con la acción
-  que corresponde (seguir el turno, elegir modelo, cambiar a un modelo sugerido, reintentar, continuar tras confirmar el brief).
+- **Barra de herramientas**: las etapas como pasos numerados en círculos (el actual lleno de tinta,
+  los hechos en gris), y a la derecha el modelo como selector fantasma, el esfuerzo como control
+  segmentado, búsqueda web, Compactar y «Nuevas propuestas».
+- **Dos columnas**: la conversación (fondo blanco/negro) y, tras un separador de 1 px que se
+  arrastra o se mueve con flechas (azul al tomarlo), el panel de la etapa sobre `--bg-subtle`: el
+  brief, la galería de propuestas o la vista previa.
+- **Transcripción**: una columna centrada de 46 rem. Arriba de cada turno, en una línea, el número
+  en mono, quién habla (600), la hora y el modelo en mono gris. **Lo que escribe la persona** va en
+  un globo gris de radio 12 alineado a la derecha; **el asistente**, texto plano. Las notas del
+  sistema, plegadas. Las acciones de cada mensaje aparecen al pasar (siempre con el dedo).
+- **Herramientas**: renglones compactos con borde y radio 8: punto de estado (ámbar con pulso en
+  curso, verde hecho, rojo error), el nombre en mono, lo esencial de la entrada en gris y el estado
+  escrito a la derecha. Se despliegan (`<details>`) para ver entrada y resultado.
+- **Brief para confirmar**: tarjeta de radio 12 con sombra mínima, los campos como lista de rótulo
+  y valor, «Está bien» (primario) y «Corregir».
+- **Propuestas**: tarjetas con la página real reducida (cada iframe con su token y `sandbox`), su
+  número en una pill sobre la miniatura, título, razón, los cuatro ejes en mono y «Usar esta». La
+  usada lleva el borde en tinta y la pill «Usada». Por rondas, la más nueva arriba.
+- **Compositor**: una caja de radio 12 con el texto arriba y, adentro, Adjuntar, la ayuda de
+  teclado y **Enviar** en pill primaria. Al enfocar, la caja toma el anillo azul.
+- **Imágenes remotas**: una imagen `https:` del Markdown no se pide al mostrarse: queda un marcador
+  con borde de trazos, el host y el alt, y «Cargar imagen» la trae; las de `/api/attachments/…` se
+  ven enseguida.
+- **Errores** siempre en la página: avisos rojos junto al compositor con la acción que corresponde.
 
-## Versiones (Tarea 16)
+## Versiones
 
-Muestras a 2x en claro y oscuro: `versions-linear-*.png` (historial lineal), `versions-forks-*.png`
-(una rama desplegada y un brote), `versions-nested-*.png` (rama de una rama) y
-`versions-compare-*.png` (se regeneran con `npx tsx scripts/versions-screenshots.ts`).
+Muestras a 2x en claro y oscuro: `versions-linear-*.png`, `versions-forks-*.png`,
+`versions-nested-*.png`, `versions-compare-*.png`, `versions-publish-*.png` (el diálogo de
+publicar) y `versions-errors-*.png` (borrador con errores) (`npx tsx scripts/versions-screenshots.ts`).
 
-- **Consola con secciones**: la cabecera es común a todas las pantallas. Después de la marca, las
-  secciones (`Chat · Versiones`) en versalitas condensadas separadas por filetes; la actual lleva el
-  filete de acento debajo, como la etapa en la boleta. A la derecha, deshacer/rehacer (también
-  Ctrl/Cmd+Z y Shift+Ctrl/Cmd+Z fuera de los campos de texto), en el chat el id del borrador como
-  enlace al árbol, y **Publicar**, que siempre pasa por un diálogo que nombra la versión que queda en
-  línea y la que reemplaza. La conversación vive en la consola: un turno sigue al cambiar de
-  pantalla y el árbol se actualiza con cada versión nueva.
-- **El árbol son pruebas sucesivas de un pliego**, en cronología vertical (lo más nuevo arriba),
-  dibujado en SVG detrás de las filas. El **tronco** (raíz → borrador) es un filete de tinta de
-  3.5 px en el carril 0; las **ramas** salen de su versión de origen con un codo curvo en filete
-  fino; lo **deshecho** (camino de rehacer) sigue el tronco por encima del borrador en puntos y con
+- **El árbol** se dibuja en SVG detrás de las filas, en cronología vertical (lo más nuevo arriba).
+  El **tronco** (raíz → borrador) es una línea gris de 2 px en el carril 0; las **ramas** salen de
+  su versión de origen con un codo curvo de 1.25 px; lo **deshecho** sigue el tronco en puntos, con
   la fila atenuada y rotulada «deshecho».
-- **Brotes**: una rama plegada es una fila corta con filete de trazos, justo encima de su origen,
-  unida por un codo punteado y una marca ⊕: «RAMA PLEGADA · N VERSIONES», el resumen de la más
-  nueva y su hora. Tocarla la despliega (la rama toma el primer carril libre a la derecha y sus
-  propias bifurcaciones son brotes); «− Plegar rama» o la tecla `-` la vuelven a plegar. Lo
-  desplegado se recuerda en el navegador. Las filas y los filetes nuevos entran con una animación
-  corta (0 con movimiento reducido).
-- **Marcas de registro** (círculo con cruz) en lugar de puntos: el borrador en acento con trazo
-  grueso, el publicado lleno de acento, con errores con anillo de trazos. El estado siempre va
-  además escrito en sellos en la fila: BORRADOR (discontinuo), PUBLICADO (lleno), FIJADO (filete),
-  CON ERRORES (rayado), ARCHIVADA.
-- **Filas**: miniatura real (iframe aislado con su token, dibujado a 1280 px y reducido), id en
-  mono, sellos, resumen, hora relativa y archivos. Una miniatura se monta solo cerca de la vista y
-  como mucho 8 a la vez; las demás son un cuadro de prueba tachado con el id. Con la columna
-  angosta (comparando) la miniatura se achica y los textos se cortan con elipsis.
-- **Panel de la versión**: papel hundido a la derecha, antetítulo `VERSIÓN <id>`, resumen grande,
-  fecha, archivos y nivel de bifurcación, acciones (Ir aquí, Publicar, Fijar, Comparar con…,
-  Archivar rama), selector de página y la vista grande usable.
-- **Comparar**: «Comparar con…» deja un aviso fijo arriba del árbol hasta elegir la otra versión.
-  Dos cuadros lado a lado marcados A (la más vieja) y B, un solo selector de página para los dos y
-  debajo tres columnas en mono: agregados (+), quitados (−, tachados con filete de acento) y
-  cambiados (~).
-- **Límites**: al llegar al máximo de ramas vivas (en un turno o en «Usar esta») se abre un diálogo
-  con las ramas archivables (resumen, edad, cuántas versiones archiva) y, una vez archivada, un
-  «Reintentar». Compactar el historial pide confirmación con el conteo exacto antes de borrar.
-- **Teclado**: el árbol es `role="tree"` plano con `aria-level` y foco itinerante: ↑ ↓ recorren la
-  línea, ← → saltan entre una rama (o brote) y su origen, Enter elige o despliega, `-` pliega.
+- **Nodos**: círculos chicos. El borrador lleno de tinta; el publicado lleno de azul; con errores,
+  anillo rojo; los demás huecos con borde gris; el elegido con un anillo exterior. El estado va
+  además escrito en pills en la fila (Borrador, Publicado, Fijado, Con errores, Archivada).
+- **Filas**: tarjetas con borde y radio 8: miniatura real (iframe aislado, dibujado a 1280 px y
+  reducido; las que no están montadas, un cuadro gris con el id), id en mono, pills, resumen,
+  hora y archivos. Al pasar, fondo gris; la elegida con borde de tinta.
+- **Brotes**: una rama plegada es una fila corta con borde de trazos, unida por un codo punteado y
+  una marca ⊕: «Rama plegada · N versiones», el resumen de la más nueva y «Desplegar». «− Plegar
+  rama» o la tecla `-` la vuelven a plegar.
+- **Panel de la versión**: sobre `--bg-subtle`: «Versión <id>», resumen grande, fecha, archivos y
+  nivel de bifurcación, acciones (Ir aquí primario, Publicar, Fijar, Comparar con…, Archivar rama),
+  selector de página y la vista grande en una caja redondeada.
+- **Comparar**: aviso azul fijo arriba del árbol hasta elegir la otra versión; dos cuadros lado a
+  lado marcados A y B en círculos llenos, un selector de página para los dos y debajo tres columnas
+  en mono: agregados (+), quitados (−, tachados en rojo) y cambiados (~).
+- **Límites y compactar**: diálogos con la lista de ramas archivables en una caja con borde y la
+  elegida en gris; compactar pide confirmación con el conteo exacto.
+- **Teclado**: `role="tree"` plano con `aria-level` y foco itinerante: ↑ ↓ recorren la línea, ← →
+  saltan entre una rama (o brote) y su origen, Enter elige o despliega, `-` pliega.
 
-## Contenido, envíos, archivos y ajustes (Tarea 17)
+## Contenido, envíos, archivos y ajustes
 
 Muestras a 2x: `content-light.png`, `content-dark.png`, `submissions-light.png`, `files-light.png`,
-`settings-light.png` (se regeneran con `npx tsx scripts/work-screenshots.ts`).
+`settings-light.png` (`npx tsx scripts/work-screenshots.ts`).
 
-- **Pantallas de trabajo** (`ui/Work.tsx`): la boleta de siempre con el nombre de la sección y los
-  datos en mono (borrador, conteos) y una mesa en dos: un **índice** con filete de tinta a la
-  derecha (colecciones, formularios, archivos o secciones de ajustes; el renglón actual con la barra
-  de acento y `aria-current`) y la **hoja** sobre la retícula.
-- **Libros de registro**, no grillas de tarjetas: la tabla de proveedores con id en mono, filetes
-  finos entre filas y acciones discretas a la derecha. Una colección vacía es la tabla con su
-  cabecera y un renglón «Sin entradas todavía», con «+ Agregar entrada» arriba.
-- **Editar una entrada** abre el formulario dentro de la tabla, en papel hundido bajo la fila (que
-  queda marcada con la barra de acento): un campo por tipo del esquema — texto, número, fecha,
-  imagen y URL en mono, casilla para sí/no, y `richtext` como el código Markdown/HTML tal cual en un
-  área de texto. Guardar dice que crea una versión y que Deshacer la revierte; un requerido vacío o
-  un valor inválido se marca en su campo; con un turno en curso, un aviso y nada se guarda.
-- **Envíos**: lo que escribió un visitante se muestra como texto plano, con saltos de línea, nunca
-  como HTML, Markdown ni enlace. NUEVO (sello discontinuo) / LEÍDO (sin filete): el estado se lee,
-  no depende del color. Borrar pasa por un diálogo; 50 por página.
-- **Archivos**: solo lectura; el código en un `<pre>` con filete, en mono. Las imágenes del sitio se
-  muestran por la vista previa aislada (token por versión), sobre un damero de retícula.
-- **Ajustes**: secciones numeradas A–E (sitio, claves, modelos, historial, cuenta), cada una guarda
-  por su cuenta y confirma con «Guardado» en mono. Los avisos de bifurcación (chat y contenido)
-  llevan a «Ajustes → Historial» (`/settings#settings-history`).
+- **Pantallas de trabajo** (`ui/Work.tsx`): la barra de herramientas con el nombre de la sección y
+  los datos en mono, y dos columnas: una **lista lateral** (colecciones, formularios, archivos o
+  secciones de ajustes; el renglón actual con fondo gris, peso 600 y `aria-current`) y la hoja.
+- **Tablas** con borde redondeado: id en mono, acciones terciarias a la derecha. Una colección
+  vacía es la tabla con su cabecera y «Sin entradas todavía» centrado.
+- **Editar una entrada** abre el formulario dentro de la tabla, sobre `--bg-subtle`, en una grilla
+  de dos o tres columnas; un campo por tipo del esquema (texto, número, fecha, imagen y URL en mono,
+  casilla para sí/no, `richtext` como código tal cual).
+- **Envíos**: lo que escribió un visitante, como texto plano. Nuevo (punto ámbar) / Leído (punto
+  hueco). Borrar pasa por un diálogo; 50 por página.
+- **Archivos**: solo lectura; el código en un bloque de código. Las imágenes del sitio, sobre un
+  damero gris.
+- **Ajustes**: secciones A–E (sitio, claves, modelos, historial, cuenta) con la letra en un círculo
+  y su título; cada una guarda por su cuenta.
 
 ## Responsive
 
-De 320 px a pantallas anchas, sin scroll horizontal de la página: lo que es ancho de por sí (la
-boleta del chat, la tira de índices, el código de un archivo) se desplaza dentro de su caja o se
-reacomoda. Mismo estilo de casa en todos los anchos: filetes, esquinas rectas, nada de tarjetas ni
-sombras. Muestras a 2x en 390 × 844: `phone-chat-light.png`, `phone-chat-dark.png`,
+De 320 px a pantallas anchas, sin scroll horizontal de la página: lo que es ancho de por sí (las
+pestañas de secciones, la tira de la lista lateral, una tabla, el código) se desplaza dentro de su
+caja o se reacomoda. Muestras a 2x en 390 × 844: `phone-chat-light.png`, `phone-chat-dark.png`,
 `phone-chat-preview-light.png`, `phone-versions-light.png`, `phone-content-light.png`,
-`phone-settings-light.png` (se regeneran con `npx tsx scripts/responsive-screenshots.ts`; con
-`--all <dir>` saca todas las pantallas en los cuatro anchos e imprime la auditoría).
+`phone-settings-light.png` (`npx tsx scripts/responsive-screenshots.ts`; con `--all <dir>` saca
+todas las pantallas en los cuatro anchos e imprime la auditoría).
 
 **Cortes** (constantes en `ui/breakpoints.ts`; los mismos números en `styles/app.css`):
 
 | Corte | Qué cambia |
 | --- | --- |
-| ≤ 1360 px | La cabecera esconde los datos secundarios. |
-| ≤ 1100 px | Las secciones bajan a su propio renglón bajo la cabecera. |
-| ≤ 900 px (`NARROW`) | Chat en pestañas; Versiones muestra árbol o versión; índices en tira horizontal; comparar apila A sobre B. |
-| ≤ 640 px (`PHONE`) | Secciones en un menú; una columna; libros de registro en renglones rótulo/valor. |
-| ≤ 400 px | El logotipo queda solo como signo (el nombre sigue para lectores de pantalla). |
+| ≤ 1360 px | La barra superior esconde la pill del host. |
+| ≤ 900 px (`NARROW`) | Chat en pestañas; Versiones muestra árbol o versión; la lista lateral es una tira de pestañas; comparar apila A sobre B. |
+| ≤ 640 px (`PHONE`) | Secciones en un menú; acciones del borrador en un segundo renglón; una columna; tablas en renglones rótulo/valor. |
+| ≤ 400 px | La marca queda solo como signo (el nombre sigue para lectores de pantalla). |
 | `pointer: coarse` | Objetivos de 44 × 44 (`--control-h`), nada que solo aparezca con hover. |
 
 - **Un solo árbol.** Los cortes cambian CSS y atributos (`useMedia` solo para `role`, `data-*` y
@@ -244,39 +222,41 @@ sombras. Muestras a 2x en 390 × 844: `phone-chat-light.png`, `phone-chat-dark.p
   texto o los adjuntos del compositor. El chat sigue montado (oculto e `inert`) en las otras
   secciones.
 - **Chat angosto:** un `tablist` «Vista del chat» con Conversación (por defecto) y el panel de la
-  etapa (Brief, Propuestas o Vista previa), con flechas, Inicio y Fin. El compositor queda siempre
-  al pie de la conversación; el sello «En curso» se ve desde cualquiera de las dos pestañas. Buscar
-  se abre con su botón. La boleta es un renglón: la etapa y un botón con el modelo actual
-  (`aria-expanded`) que despliega modelo, esfuerzo, búsqueda web y acciones; nada se desplaza a lo
-  ancho. En el teléfono cada barra arriba de la conversación mide lo que su control (sin relleno
-  vertical). La vista previa oculta guarda su último tamaño: volver a ella no la recarga.
+  etapa (Brief, Propuestas o Vista previa), pestañas subrayadas como las de las secciones. El
+  compositor queda siempre al pie de la conversación; la pill «En curso» se ve desde las dos
+  pestañas. Buscar se abre con su botón. La barra es un renglón: las etapas (solo el número de las
+  que no están en curso) y un botón con el modelo actual (`aria-expanded`) que despliega modelo,
+  esfuerzo, búsqueda web y acciones. La vista previa oculta guarda su último tamaño.
 - **Versiones angosto:** primero el árbol; elegir una versión muestra su ficha con «← Árbol» para
   volver (el foco va al título y vuelve al renglón). Los diálogos caben en la pantalla
   (`max-height` en `dvh`) y desplazan su cuerpo, con el pie siempre visible.
-- **Menú de secciones** (≤ 640 px): un botón con el nombre de la sección actual
-  (`aria-expanded`, `aria-controls`), las seis secciones en dos columnas; Escape cierra y devuelve
-  el foco.
-- **Libros de registro** (`ledger-stack`): en teléfono cada fila es un bloque con el rótulo de la
-  columna (`data-label`) a la izquierda y todo lo de la celda a la derecha. Llevan roles explícitos
+- **Menú de secciones** (≤ 640 px): un botón con borde y el nombre de la sección actual
+  (`aria-expanded`, `aria-controls`); las seis secciones en dos columnas de renglones de 48 px, la
+  actual con fondo gris; Escape cierra y devuelve el foco.
+- **Tablas apiladas** (`ledger-stack`): en teléfono cada fila es un bloque con el rótulo de la
+  columna (`data-label`) a la izquierda y lo de la celda a la derecha. Llevan roles explícitos
   (`table`, `rowgroup`, `row`, `columnheader`, `rowheader`, `cell`): `display: block/grid` borra la
   semántica de tabla en WebKit.
-- **Borrador con errores:** bajo la cabecera, en todas las pantallas, un aviso «Con errores» con
-  cuántos son, el primero en mono (dos renglones en el teléfono), por qué Publicar está apagado y
-  dónde arreglarlo («Ir al chat», «Ver en Versiones», que abre esa versión con su lista de errores).
-  Publicar apagado nunca se explica solo con un `title`: si ya está publicada, dice «Publicada».
+- **Borrador con errores:** bajo la barra superior, en todas las pantallas, un aviso «Con errores»
+  con cuántos son, el primero en mono (dos renglones en el teléfono), por qué Publicar está apagado
+  y dónde arreglarlo («Ir al chat», «Ver en Versiones»). Publicar apagado nunca se explica solo con
+  un `title`: si ya está publicada, dice «Publicada».
 - **Tacto:** campos a 16 px en pantallas chicas o con dedo (iOS no hace zoom); acciones que en
   escritorio aparecen al pasar el mouse están siempre visibles sin hover.
 - **Viewport:** `width=device-width, initial-scale=1, viewport-fit=cover,
-  interactive-widget=resizes-content`; alturas en `dvh`/`svh`, nunca `100vh`; márgenes con
+  interactive-widget=resizes-content`; alturas en `dvh`/`svh`, nunca `100vh` solo; márgenes con
   `env(safe-area-inset-*)`. El teclado achica el viewport y el compositor queda arriba de él
   (verificado en emulación de Chromium, no en un iPhone real).
 - **Vista previa:** Escritorio (1280), Tableta (768) y Móvil (390). Si el dispositivo no entra en
   el panel, se dibuja a su ancho real y se achica, con la escala anotada en mono
-  («1280 px · a 49 %»). El mismo selector está en la vista grande de una propuesta.
+  («1280 px · a 49 %»).
 - **Prueba:** `tests/e2e/responsive.spec.ts` recorre cada pantalla a 320 × 640, 390 × 844,
   768 × 1024 y 1280 × 800 con la auditoría de `tests/e2e/audit.ts`: scroll horizontal de la página
-  y de las columnas principales (`.work-main`, `.chat-pane`, la transcripción, las dos columnas de
-  Versiones, el cuerpo de un diálogo), elementos fuera de pantalla que no estén dentro de un
-  desplazador horizontal pensado como tal (tabla, código, tira de índices, navegación, miniatura,
-  vista previa) o de un recorte a propósito, objetivos < 44 px con dedo, cosas solo con hover y
-  campos < 16 px. Una prueba ensancha un título a 900 px y confirma que la auditoría lo marca.
+  y de las columnas principales, elementos fuera de pantalla que no estén dentro de un desplazador
+  pensado como tal, objetivos < 44 px con dedo, cosas solo con hover y campos < 16 px.
+
+## Página pública provisoria
+
+`src/server/site/placeholder.html` («Sitio en construcción.»): autocontenida, sin fuentes
+externas (pila del sistema), blanco o negro según `prefers-color-scheme`, el texto en una pill
+centrada con un punto ámbar; responsive con su meta viewport y `100svh`.

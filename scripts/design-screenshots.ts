@@ -1,6 +1,6 @@
 /**
- * Capturas de muestra del sistema visual (docs/design/console-sample-{light,dark}.png): la
- * pantalla de puesta en marcha con una clave guardada y un error de campo, a 2x.
+ * Capturas de muestra del sistema visual, a 2x: la instalación (docs/design/install-light.png) y la
+ * puesta en marcha con una clave guardada y un error de campo (docs/design/console-sample-{light,dark}.png).
  * Uso: npx tsx scripts/design-screenshots.ts
  */
 import { chromium } from '@playwright/test'
@@ -13,6 +13,9 @@ try {
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2 })
   const page = await context.newPage()
   await page.goto(`${ADMIN}/`)
+  await page.getByLabel(/clave de instalación/i).waitFor()
+  await page.evaluate(() => document.fonts.ready)
+  await page.screenshot({ path: 'docs/design/install-light.png', fullPage: true })
   await page.getByLabel(/clave de instalación/i).fill(process.env.TEST_INSTALL_TOKEN!)
   await page.getByLabel(/usuario/i).fill('martin')
   await page.getByLabel(/contraseña/i).fill('una-clave-larga')
