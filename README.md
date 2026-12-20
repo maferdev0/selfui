@@ -6,6 +6,40 @@ que se arma el sitio. La conversación pasa siempre por un brief y por propuesta
 desarrollar, y cada cambio queda como versión en un árbol con deshacer, rehacer y ramas. Lo que ve
 el público cambia solo cuando vos publicás una versión desde la consola.
 
+## Probarlo en tu máquina en unos minutos
+
+Solo hace falta Docker (Docker Desktop en Windows o macOS) y una clave de OpenAI, Anthropic o
+Google para el chat. Sin dominio, sin proxy y sin HTTPS:
+
+```sh
+git clone https://github.com/maferdev0/selfui.git
+cd selfui
+cp .env.example .env
+```
+
+En `.env` dejá estas tres líneas (la clave puede ser cualquier texto largo y aleatorio):
+
+```
+SITE_HOST=localhost
+SELFUI_SECRET=pegá-acá-una-clave-larga-y-aleatoria
+TRUST_PROXY_HOPS=0
+```
+
+```sh
+docker compose -f docker-compose.yml -f docker-compose.ports.yml up -d --build
+docker compose logs selfui     # acá sale la clave de instalación
+```
+
+Abrí `http://admin.localhost:3000` en Chrome, Edge o Chromium, pegá la clave de instalación, creá
+tu usuario y cargá la clave del proveedor. El sitio se ve en `http://localhost:3000`.
+
+- La primera construcción de la imagen tarda unos minutos; las siguientes, segundos.
+- Usá un navegador basado en Chromium: la sesión viaja en una cookie `Secure` y esos navegadores
+  la aceptan en `http://*.localhost`. Safari no, y ahí la consola vuelve a pedir la contraseña.
+- Los datos quedan en el volumen `selfui_selfui-data`. Para empezar de cero:
+  `docker compose down -v`.
+- Para apagarlo: `docker compose down`.
+
 ## Puesta en marcha
 
 selfui no depende de ningún proveedor de hosting: es una imagen de Docker con un volumen. Corre
