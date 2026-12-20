@@ -1,8 +1,8 @@
 import type { ReactNode } from 'react'
 
 /**
- * Sello de estado. El acento se reserva para `published` (lleno) y `error` (rayado); `draft` va
- * con filete discontinuo. El texto siempre dice el estado: el color nunca es la única señal.
+ * Pill de estado: un punto de color y el estado escrito (`published` azul, `error` rojo, `draft`
+ * ámbar, `ok` verde, `muted` hueco). El texto siempre dice el estado: el color nunca es la única señal.
  */
 export type StampTone = 'draft' | 'published' | 'error' | 'ok' | 'muted'
 

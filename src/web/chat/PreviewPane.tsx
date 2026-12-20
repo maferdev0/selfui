@@ -81,7 +81,7 @@ export function DeviceFrame({ device, src, title, frameKey }: { device: Device; 
   useEffect(() => {
     const el = box.current
     if (!el) return
-    // Menos el filete del cuadro (1 px por lado), que va por fuera del iframe. Oculto (la otra pestaña
+    // Menos el borde del cuadro (1 px por lado), que va por fuera del iframe. Oculto (la otra pestaña
     // del chat, otra sección) mide 0: se guarda el último tamaño, así el iframe no se desmonta ni recarga.
     const ro = new ResizeObserver(() => {
       if (el.clientWidth === 0 || el.clientHeight === 0) return

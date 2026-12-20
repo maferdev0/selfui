@@ -1,12 +1,13 @@
 /** Pocos íconos, de línea, dibujados acá. Decorativos: el texto al lado dice lo que significan. */
 const base = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, 'aria-hidden': true, focusable: false } as const
 
-/** Marca de registro de imprenta: el signo de la consola. */
-export function RegMark({ size = 18 }: { size?: number }) {
+/** El signo de selfui: un disco lleno con la cruz de registro calada. */
+export function RegMark({ size = 22 }: { size?: number }) {
   return (
-    <svg width={size} height={size} viewBox="0 0 20 20" {...base} strokeWidth={1.25}>
-      <circle cx="10" cy="10" r="5.5" />
-      <path d="M10 1v18M1 10h18" />
+    <svg className="mark" width={size} height={size} viewBox="0 0 20 20" aria-hidden="true" focusable="false">
+      <circle cx="10" cy="10" r="10" fill="currentColor" />
+      <circle cx="10" cy="10" r="4" fill="none" stroke="var(--bg)" strokeWidth="1.5" />
+      <path d="M10 3.5v13M3.5 10h13" stroke="var(--bg)" strokeWidth="1.5" />
     </svg>
   )
 }

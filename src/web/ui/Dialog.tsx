@@ -13,7 +13,7 @@ export interface DialogProps {
 
 /**
  * Diálogo modal sobre `<dialog>` nativo: atrapa el foco, Esc cierra y el foco vuelve a donde
- * estaba. Sin sombra: un filete de tinta y el papel atenuado detrás.
+ * estaba. Superficie redondeada con sombra sobre un velo; las acciones en una franja al pie.
  */
 export function Dialog({ open, title, onClose, closeLabel, children, actions }: DialogProps) {
   const ref = useRef<HTMLDialogElement>(null)
@@ -35,7 +35,7 @@ export function Dialog({ open, title, onClose, closeLabel, children, actions }: 
       }}
     >
       <div className="dialog-head">
-        <h2 id={titleId} className="caps">
+        <h2 id={titleId} className="dialog-title">
           {title}
         </h2>
         <Button variant="quiet" onClick={onClose}>

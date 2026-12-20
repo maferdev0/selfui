@@ -3,8 +3,8 @@ import { useT, type MessageKey } from '../i18n'
 import { Button } from './Button'
 
 /**
- * Pantalla de trabajo de la consola (contenido, envíos, archivos, ajustes): boleta con el nombre y
- * los datos en mono, y una mesa en dos — índice a la izquierda (filete de tinta) y la hoja.
+ * Pantalla de trabajo de la consola (contenido, envíos, archivos, ajustes): barra con el nombre y
+ * los datos en mono, y dos columnas: la lista lateral y la hoja.
  */
 export function WorkScreen({ title, meta, actions, index, children }: { title: string; meta?: ReactNode; actions?: ReactNode; index?: ReactNode; children: ReactNode }) {
   return (
@@ -33,7 +33,7 @@ export interface WorkIndexItem {
   mark?: ReactNode
 }
 
-/** Índice de la mesa: renglones con filete, el actual con la barra de acento y `aria-current`. */
+/** Lista lateral: un renglón por elemento, el actual marcado y con `aria-current`. */
 export function WorkIndex({ label, items, current, onSelect }: { label: string; items: WorkIndexItem[]; current: string | null; onSelect: (key: string) => void }) {
   // En angosto el índice es una tira que se desplaza a lo ancho: el renglón actual, a la vista.
   const list = useRef<HTMLUListElement>(null)

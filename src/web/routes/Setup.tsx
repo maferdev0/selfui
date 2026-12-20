@@ -140,7 +140,7 @@ export function Setup({ onDone }: { onDone: () => void }) {
           </div>
         </Section>
 
-        <div className="flex items-center gap-4 border-t border-ink pt-5">
+        <div className="flex items-center gap-4 border-t border-border pt-5">
           <Button type="submit" busy={busy}>
             {t('setup.submit')}
             <Arrow />

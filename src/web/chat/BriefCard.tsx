@@ -50,10 +50,6 @@ export function BriefCard({ brief, busy, onConfirm, onCorrect }: { brief: Brief;
   const titleId = useId()
   return (
     <section className="brief-card" aria-labelledby={titleId}>
-      <span className="cropmark" data-corner="tl" />
-      <span className="cropmark" data-corner="tr" />
-      <span className="cropmark" data-corner="bl" />
-      <span className="cropmark" data-corner="br" />
       <div className="brief-card-head">
         <h2 id={titleId} className="kicker">
           {t('brief.region')}

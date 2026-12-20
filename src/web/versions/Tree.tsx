@@ -218,7 +218,7 @@ function Edge({ edge, geo, fresh }: { edge: LayoutEdge; geo: Geo; fresh: boolean
   return <path className="vedge" data-kind={edge.kind} data-fresh={fresh || undefined} d={d} pathLength={fresh ? 1 : undefined} />
 }
 
-/** Marca de cada fila: registro para versiones, brote para ramas plegadas, tijera para el corte. */
+/** Marca de cada fila: un nodo circular para versiones, brote para ramas plegadas, tijera para el corte. */
 function Mark({
   row,
   y,
@@ -255,9 +255,8 @@ function Mark({
   const state = row.id === draftId ? 'draft' : row.id === publishedId ? 'published' : undefined
   return (
     <g className="vmark" data-state={state} data-published={row.id === publishedId || undefined} data-errors={node?.hasErrors || undefined} data-dimmed={row.dimmed || undefined} data-trunk={row.lane === 0 || undefined}>
-      {selected ? <circle className="vmark-selected" cx={x} cy={y} r={11} /> : null}
-      <path className="vmark-cross" d={`M${x - 9} ${y}H${x + 9}M${x} ${y - 9}V${y + 9}`} />
-      <circle className="vmark-ring" cx={x} cy={y} r={5.5} />
+      {selected ? <circle className="vmark-selected" cx={x} cy={y} r={9} /> : null}
+      <circle className="vmark-ring" cx={x} cy={y} r={5} />
     </g>
   )
 }

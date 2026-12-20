@@ -87,7 +87,7 @@ function DraftErrors({ versions, screen, onChat, onVersions }: { versions: UseVe
 
 /**
  * La consola una vez adentro: cabecera con las secciones y deshacer/rehacer/publicar, la pantalla
- * elegida y el pie de imprenta. La conversación y el árbol viven acá, así un turno sigue al pasar
+ * elegida y el pie. La conversación y el árbol viven acá, así un turno sigue al pasar
  * de una pantalla a otra y las dos ven el mismo borrador.
  */
 export function Console({ settings, onLogout, onSettingsChanged }: { settings: SettingsView; onLogout: () => void; onSettingsChanged: () => void }) {

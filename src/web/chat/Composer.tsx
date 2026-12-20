@@ -228,47 +228,49 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
       <label className="sr-only" htmlFor="composer-text">
         {t('composer.label')}
       </label>
-      <textarea
-        id="composer-text"
-        ref={area}
-        className="composer-input"
-        rows={2}
-        placeholder={t('composer.placeholder')}
-        value={text}
-        onChange={(e) => setText(e.target.value)}
-        onKeyDown={onKeyDown}
-        onPaste={onPaste}
-      />
-      <div className="composer-bar">
-        <input
-          ref={fileInput}
-          id="composer-files"
-          type="file"
-          multiple
-          className="sr-only"
-          aria-label={t('composer.attach')}
-          onChange={(e) => {
-            uploads.add([...(e.target.files ?? [])])
-            e.target.value = ''
-          }}
+      <div className="composer-box">
+        <textarea
+          id="composer-text"
+          ref={area}
+          className="composer-input"
+          rows={2}
+          placeholder={t('composer.placeholder')}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onKeyDown={onKeyDown}
+          onPaste={onPaste}
         />
-        <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()}>
-          {t('composer.attach.short')}
-        </Button>
-        <span className="composer-hint" aria-hidden="true">
-          {inFlight ? t('composer.waitUploads') : t('composer.hint')}
-        </span>
-        <span className="slug-spacer" />
-        {running ? (
-          <Button variant="secondary" onClick={onStop}>
-            <span className="stop-square" aria-hidden="true" />
-            {t('composer.stop')}
+        <div className="composer-bar">
+          <input
+            ref={fileInput}
+            id="composer-files"
+            type="file"
+            multiple
+            className="sr-only"
+            aria-label={t('composer.attach')}
+            onChange={(e) => {
+              uploads.add([...(e.target.files ?? [])])
+              e.target.value = ''
+            }}
+          />
+          <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()}>
+            {t('composer.attach.short')}
           </Button>
-        ) : (
-          <Button type="submit" disabled={blocked}>
-            {t('composer.send')}
-          </Button>
-        )}
+          <span className="composer-hint" aria-hidden="true">
+            {inFlight ? t('composer.waitUploads') : t('composer.hint')}
+          </span>
+          <span className="slug-spacer" />
+          {running ? (
+            <Button variant="secondary" onClick={onStop}>
+              <span className="stop-square" aria-hidden="true" />
+              {t('composer.stop')}
+            </Button>
+          ) : (
+            <Button type="submit" disabled={blocked}>
+              {t('composer.send')}
+            </Button>
+          )}
+        </div>
       </div>
     </form>
   )

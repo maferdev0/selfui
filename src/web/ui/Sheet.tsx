@@ -5,8 +5,8 @@ import { Check, RegMark } from './icons'
 import { useTheme, type ThemeChoice } from './theme'
 
 /**
- * La hoja de la consola: cabecera con la marca, mesa de tres columnas (índice · columna principal
- * con marcas de corte · notas al margen) y pie de imprenta con tema e idioma.
+ * Página de entrada (instalar, acceso, puesta en marcha): barra superior con la marca, tres
+ * columnas (pasos · columna principal · notas) y pie con tema e idioma.
  */
 export function Sheet({ gutter, notes, masthead, children }: { gutter?: ReactNode; notes?: ReactNode; masthead?: ReactNode; children: ReactNode }) {
   const t = useT()
@@ -26,10 +26,6 @@ export function Sheet({ gutter, notes, masthead, children }: { gutter?: ReactNod
       <div className="desk">
         <div className="desk-gutter">{gutter}</div>
         <main className="desk-main" id="main">
-          <span className="cropmark" data-corner="tl" />
-          <span className="cropmark" data-corner="tr" />
-          <span className="cropmark" data-corner="bl" />
-          <span className="cropmark" data-corner="br" />
           {children}
         </main>
         <aside className="desk-notes">{notes}</aside>
@@ -81,7 +77,7 @@ export function Slug() {
 export type StepId = 'access' | 'providers' | 'site'
 const STEPS: StepId[] = ['access', 'providers', 'site']
 
-/** Índice del trabajo de instalación: hechos, en curso y por venir. */
+/** Pasos de la instalación: hechos, en curso y por venir. */
 export function Steps({ current }: { current: StepId[] }) {
   const t = useT()
   const firstCurrent = Math.min(...current.map((c) => STEPS.indexOf(c)))
@@ -108,7 +104,7 @@ export function Steps({ current }: { current: StepId[] }) {
   )
 }
 
-/** Encabezado de pantalla: antetítulo en mono con filete, título y bajada. */
+/** Encabezado de pantalla: antetítulo, título y bajada. */
 export function ScreenHead({ kicker, title, lead }: { kicker: string; title: string; lead?: ReactNode }) {
   return (
     <div className="grid gap-4">

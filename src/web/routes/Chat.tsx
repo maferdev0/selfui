@@ -64,7 +64,7 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
   const narrow = useMedia(NARROW)
   const [view, setView] = useState<ChatView>('conversation')
   const [searchOpen, setSearchOpen] = useState(false)
-  // En un teléfono el modelo, el esfuerzo y las acciones de la boleta se despliegan con un botón.
+  // En un teléfono el modelo, el esfuerzo y las acciones de la barra se despliegan con un botón.
   const [moreOpen, setMoreOpen] = useState(false)
   const moreShown = moreOpen || Boolean(models.error)
   const pickModel = () => {
