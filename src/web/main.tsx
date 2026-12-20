@@ -1,9 +1,8 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-// Fuentes empaquetadas por Vite (sin CDN): Archivo con ejes de peso y ancho, IBM Plex Mono.
-import '@fontsource-variable/archivo/wdth.css'
-import '@fontsource/ibm-plex-mono/400.css'
-import '@fontsource/ibm-plex-mono/500.css'
+// Fuentes empaquetadas por Vite (sin CDN): Geist y Geist Mono, variables en peso (SIL OFL).
+import '@fontsource-variable/geist/wght.css'
+import '@fontsource-variable/geist-mono/wght.css'
 import './styles/app.css'
 import { App } from './app'
 import { applyStoredTheme } from './ui/theme'

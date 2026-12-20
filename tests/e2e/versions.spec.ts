@@ -211,7 +211,7 @@ async function upload(name: string, mime: string, bytes: Buffer): Promise<string
 }
 
 test('la vista previa carga una imagen de fondo y una fuente propia pedidas con url(/…) en el CSS', async () => {
-  const font = readFileSync('node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2')
+  const font = readFileSync('node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2')
   const fontId = await upload('plex.woff2', 'font/woff2', font)
   const imageId = await upload('hero.png', 'image/png', Buffer.from(PNG_1PX, 'base64'))
   const css = [
