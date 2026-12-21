@@ -20,6 +20,8 @@ beforeAll(() => {
   writeFileSync(join(dir, 'assets', 'main-abc123.js'), 'console.log(1)')
   writeFileSync(join(dir, 'assets', 'main-abc123.css'), 'body{}')
   writeFileSync(join(dir, 'favicon.svg'), '<svg/>')
+  writeFileSync(join(dir, 'favicon.ico'), Buffer.from([0, 0, 1, 0]))
+  writeFileSync(join(dir, 'logo-64.png'), Buffer.from([0x89, 0x50, 0x4e, 0x47]))
   writeFileSync(join(parent, 'fuera-de-la-consola.txt'), 'secreto')
   app = createApp(makeDeps(), { web: { dir } })
 })
@@ -52,6 +54,15 @@ describe('consola compilada en el host de admin', () => {
     expect((await get('/assets/main-abc123.css')).headers.get('content-type')).toBe('text/css; charset=utf-8')
     const icon = await get('/favicon.svg')
     expect(icon.headers.get('cache-control')).toBe('no-cache')
+  })
+
+  it('el logo y el favicon de public/ salen con su tipo', async () => {
+    const ico = await get('/favicon.ico')
+    expect(ico.status).toBe(200)
+    expect(ico.headers.get('content-type')).toBe('image/x-icon')
+    const png = await get('/logo-64.png')
+    expect(png.status).toBe(200)
+    expect(png.headers.get('content-type')).toBe('image/png')
   })
 
   it('una ruta de la consola sin archivo cae en index.html', async () => {
