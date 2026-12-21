@@ -54,9 +54,9 @@ test('la puesta en marcha se completa con el proveedor simulado', async () => {
   await expect(page.getByRole('log', { name: /conversación/i })).toContainText('empecemos por el brief')
 })
 
-test('salir y volver a entrar', async () => {
+test('cerrar sesión y volver a entrar', async () => {
   await page.goto(`${ADMIN}/`)
-  await page.getByRole('button', { name: /salir/i }).click()
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click()
   await expect(page.getByRole('heading', { name: /^entrar$/i })).toBeVisible()
   await page.getByLabel(/usuario/i).fill('martin')
   await page.getByLabel(/contraseña/i).fill('incorrecta-123')
@@ -67,15 +67,39 @@ test('salir y volver a entrar', async () => {
   await expect(page.getByRole('textbox', { name: 'Mensaje' })).toBeVisible()
 })
 
-test('tema e idioma se eligen y se recuerdan', async () => {
+test('antes de entrar, el idioma y el tema siguen al navegador, sin selector', async ({ browser }) => {
+  const ctx = await browser.newContext({ locale: 'en-US', colorScheme: 'dark' })
+  const p = await ctx.newPage()
+  await p.goto(`${ADMIN}/`)
+  await expect(p.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await expect(p.locator('html')).toHaveAttribute('lang', 'en')
+  await expect(p.locator('html')).not.toHaveAttribute('data-theme', /./)
+  expect(await p.evaluate(() => getComputedStyle(document.body).backgroundColor)).not.toBe('rgb(255, 255, 255)')
+  await expect(p.getByRole('radio')).toHaveCount(0)
+  await ctx.close()
+})
+
+test('tema e idioma se eligen en Ajustes y se recuerdan', async () => {
   await page.goto(`${ADMIN}/`)
-  await page.getByRole('radio', { name: 'Oscuro' }).check()
-  await page.getByRole('radio', { name: 'EN' }).check()
-  await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  // Ni tema ni idioma en la barra de abajo: solo el engranaje de Ajustes.
+  await expect(page.getByRole('radio', { name: 'Oscuro' })).toHaveCount(0)
+  await page.getByRole('link', { name: 'Ajustes' }).click()
+  await expect(page).toHaveURL(`${ADMIN}/settings`)
+  const appearance = page.getByRole('region', { name: 'Apariencia' })
+  await appearance.getByRole('radio', { name: 'Oscuro' }).check()
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
+  await appearance.getByRole('radio', { name: 'English' }).check()
+  await expect(page.getByRole('heading', { name: 'Appearance' })).toBeVisible()
   await page.reload()
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+  await page.goto(`${ADMIN}/`)
   await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible()
+  await page.getByRole('link', { name: 'Settings' }).click()
+  const appearanceEn = page.getByRole('region', { name: 'Appearance' })
+  await appearanceEn.getByRole('radio', { name: 'Auto' }).check()
+  await appearanceEn.getByRole('radio', { name: 'Español' }).check()
+  await expect(page.getByRole('heading', { name: 'Apariencia' })).toBeVisible()
 })
 
 test('la consola sale con CSP estricta y sin errores de consola', async () => {

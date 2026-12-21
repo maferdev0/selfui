@@ -95,6 +95,21 @@ const SCREENS: Screen[] = [
     },
     primary: (p) => p.locator('iframe[title="Vista previa del borrador"]'),
   },
+  {
+    name: 'chat: búsqueda',
+    path: '/',
+    before: async (p) => {
+      await p.getByRole('log').click({ button: 'right', position: { x: 40, y: 40 } })
+      await p.getByRole('menuitem', { name: 'Buscar' }).click()
+    },
+    primary: (p) => p.getByRole('button', { name: 'Cerrar la búsqueda' }),
+  },
+  {
+    name: 'chat: imagen adjunta',
+    path: '/',
+    before: (p) => p.locator('#composer-files').setInputFiles('src/web/public/logo-192.png'),
+    primary: (p) => p.getByRole('button', { name: /Quitar logo-192\.png/ }),
+  },
   { name: 'versiones', path: '/versions', primary: firstNode },
   { name: 'versiones: panel', path: '/versions', before: (p) => firstNode(p).click(), primary: (p) => p.getByRole('button', { name: 'Comparar con…' }) },
   {
@@ -127,7 +142,7 @@ const SCREENS: Screen[] = [
 ]
 
 test.beforeAll(async ({ browser }) => {
-  base = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  base = await browser.newContext({ locale: 'es-UY', viewport: { width: 1280, height: 800 } })
   page = await base.newPage()
 })
 test.afterAll(async () => {
@@ -209,15 +224,23 @@ test('cada pantalla de la consola cabe en los cuatro anchos', async ({ browser }
       await s.before?.(p)
       await check(p, size, s.name, s.primary(p))
     }
-    // La navegación: las seis secciones se alcanzan (en un teléfono, desde el menú).
+    // La navegación: las cinco secciones de la barra lateral (en un teléfono, en el cajón que abre el
+    // menú) y el engranaje de Ajustes abajo a la derecha.
     await p.goto(`${ADMIN}/`)
-    if (size.width <= 640) await p.getByRole('button', { name: /Secciones/ }).click()
+    const gear = p.getByRole('link', { name: 'Ajustes' })
+    expect(await inViewport(p, gear), `engranaje @ ${size.name}`).toBeNull()
+    const box = (await gear.boundingBox())!
+    expect(box.x + box.width, `engranaje a la derecha @ ${size.name}`).toBeGreaterThan(size.width - 60)
+    expect(box.y + box.height, `engranaje abajo @ ${size.name}`).toBeGreaterThan(size.height - 60)
+    if (size.phone) await p.getByRole('button', { name: 'Abrir menú' }).click()
     const links = p.getByRole('navigation', { name: 'Secciones' }).getByRole('link')
-    await expect(links).toHaveCount(6)
+    await expect(links).toHaveCount(5)
     for (const link of await links.all()) expect(await inViewport(p, link), `${await link.textContent()} @ ${size.name}`).toBeNull()
+    expect(await inViewport(p, p.getByRole('button', { name: 'Cerrar sesión' })), `cerrar sesión @ ${size.name}`).toBeNull()
     await check(p, size, 'navegación abierta', links.last())
     await links.nth(2).click()
     await expect(p).toHaveURL(`${ADMIN}/content`)
+    if (size.phone) await expect(p.getByRole('navigation', { name: 'Secciones' })).toBeHidden()
     await ctx.close()
   }
 })
@@ -349,7 +372,6 @@ test('un borrador con errores se avisa a la vista en todas las pantallas, con el
       await expect(notice, `${path} @ ${size.name}`).toContainText('no se puede publicar')
       await expect(notice).toContainText('index.html')
       await expect(notice).toContainText('viewport')
-      await expect(notice).toContainText('Pedile al chat')
       expect(await inViewport(p, notice)).toBeNull()
       await expect(p.getByRole('button', { name: 'Publicar', exact: true })).toBeDisabled()
       await expect(notice.getByRole('link', { name: 'Ir al chat' })).toHaveCount(path === '/' ? 0 : 1)

@@ -135,6 +135,9 @@ test('pegar una imagen del portapapeles la adjunta', async () => {
   }, PNG_1X1)
   const chips = page.getByRole('list', { name: 'Adjuntos' })
   await expect(chips.getByRole('listitem').filter({ hasText: 'captura.png' })).toContainText(/listo/i)
+  // Se ve la miniatura (URL local) y se puede quitar.
+  await expect(chips.locator('img.chip-thumb')).toHaveAttribute('src', /^blob:/)
+  await expect(chips.getByRole('button', { name: 'Quitar captura.png' })).toBeVisible()
   await script([{ text: 'Recibí la captura.' }])
   await send('Mirá esta captura.')
   await expect(transcript()).toContainText('Recibí la captura.')
@@ -180,7 +183,7 @@ test('con modelo sin video, adjuntar video avisa antes de enviar', async () => {
   page.on('request', (r) => {
     if (r.url().endsWith('/api/chat/send')) sent++
   })
-  await page.getByLabel('Adjuntar archivos').setInputFiles({ name: 'recorrido.mp4', mimeType: 'video/mp4', buffer: Buffer.from(MP4_HEAD, 'base64') })
+  await page.locator('#composer-files').setInputFiles({ name: 'recorrido.mp4', mimeType: 'video/mp4', buffer: Buffer.from(MP4_HEAD, 'base64') })
   const chip = page.getByRole('list', { name: 'Adjuntos' }).getByRole('listitem').filter({ hasText: 'recorrido.mp4' })
   await expect(chip).toContainText(/listo/i)
   await composer().fill('Mirá el recorrido')
@@ -248,4 +251,85 @@ test('si se corta la red a mitad del turno, se vuelve a enganchar y el turno ter
   await expect(page.getByRole('button', { name: 'Enviar' })).toBeVisible()
   await expect(page.getByRole('alert')).toHaveCount(0)
   await expect(last).not.toContainText(/detenido|error/i)
+})
+
+test('clic derecho en la conversación: menú propio con Buscar; Shift deja el del navegador', async () => {
+  await page.goto(`${ADMIN}/`)
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  const box = (await transcript().boundingBox())!
+  // Shift+clic derecho: el menú del navegador (el evento no se cancela) y ninguno propio.
+  const prevented = page.evaluate(
+    () => new Promise<boolean>((resolve) => window.addEventListener('contextmenu', (e) => setTimeout(() => resolve(e.defaultPrevented)), { once: true })),
+  )
+  await page.keyboard.down('Shift')
+  await page.mouse.click(box.x + 40, box.y + 40, { button: 'right' })
+  await page.keyboard.up('Shift')
+  expect(await prevented).toBe(false)
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  // En el compositor, tampoco.
+  await composer().click({ button: 'right' })
+  await expect(page.getByRole('menu')).toHaveCount(0)
+  // En la conversación: el propio, con el foco adentro; Escape lo cierra.
+  await page.mouse.click(box.x + 40, box.y + 40, { button: 'right' })
+  const menu = page.getByRole('menu', { name: 'Acciones de la conversación' })
+  await expect(menu).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Buscar' })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  // «Buscar» baja la barra; la × la esconde.
+  await page.mouse.click(box.x + 40, box.y + 40, { button: 'right' })
+  await page.keyboard.press('Enter')
+  const search = page.getByRole('searchbox', { name: 'Buscar en la conversación' })
+  await expect(search).toBeFocused()
+  await search.fill('Recibí la captura')
+  await expect(transcript().getByRole('article')).toHaveCount(1)
+  await page.getByRole('button', { name: 'Cerrar la búsqueda' }).click()
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  expect(await transcript().getByRole('article').count()).toBeGreaterThan(1)
+})
+
+test('con texto elegido, el menú ofrece Copiar y avisa «Texto copiado»', async () => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  const article = transcript().getByRole('article').filter({ hasText: 'Recibí la captura.' })
+  const line = article.getByText('Recibí la captura.')
+  await line.scrollIntoViewIfNeeded()
+  await line.selectText()
+  await expect.poll(() => page.evaluate(() => String(window.getSelection()))).toBe('Recibí la captura.')
+  await line.click({ button: 'right', position: { x: 10, y: 8 } })
+  await page.getByRole('menuitem', { name: 'Copiar' }).click()
+  const toast = page.getByRole('status').filter({ hasText: 'Texto copiado' })
+  await expect(toast).toBeVisible()
+  expect(await page.evaluate(() => navigator.clipboard.readText())).toBe('Recibí la captura.')
+  await expect(toast).toHaveCount(0, { timeout: 4000 })
+  // El botón «Copiar texto» de un mensaje avisa igual y no se lleva el foco.
+  const button = article.getByRole('button', { name: 'Copiar texto' })
+  await button.click()
+  await expect(page.getByRole('status').filter({ hasText: 'Texto copiado' })).toBeVisible()
+  await expect(button).toBeFocused()
+})
+
+test('Ctrl+F con el foco en el chat abre la búsqueda propia; Escape la cierra', async () => {
+  await transcript().focus()
+  await page.keyboard.press('Control+f')
+  const search = page.getByRole('searchbox', { name: 'Buscar en la conversación' })
+  await expect(search).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(search).toHaveCount(0)
+})
+
+test('mantener apretado con el dedo (500 ms) abre la búsqueda; un toque corto no', async () => {
+  const touch = (ms: number) =>
+    transcript().evaluate(async (el, wait) => {
+      const r = el.getBoundingClientRect()
+      const at = { clientX: r.left + 30, clientY: r.top + 30, pointerType: 'touch', bubbles: true, pointerId: 7 }
+      el.dispatchEvent(new PointerEvent('pointerdown', at))
+      await new Promise((res) => setTimeout(res, wait))
+      el.dispatchEvent(new PointerEvent('pointerup', at))
+    }, ms)
+  await touch(150)
+  await page.waitForTimeout(500)
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  await touch(650)
+  await expect(page.getByRole('searchbox', { name: 'Buscar en la conversación' })).toBeVisible()
+  await page.getByRole('button', { name: 'Cerrar la búsqueda' }).click()
 })

@@ -178,7 +178,7 @@ test('ir a Versiones y volver no pierde el mensaje a medio escribir ni los adjun
   const nav = page.getByRole('navigation', { name: 'Secciones' })
   await nav.getByRole('link', { name: 'Chat' }).click()
   await composer().fill('Esto lo sigo después')
-  await page.getByLabel('Adjuntar archivos').setInputFiles({ name: 'notas.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notas') })
+  await page.locator('#composer-files').setInputFiles({ name: 'notas.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notas') })
   const chip = page.getByRole('list', { name: 'Adjuntos' }).getByRole('listitem').filter({ hasText: 'notas.md' })
   await expect(chip).toContainText(/listo/i)
 

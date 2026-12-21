@@ -16,6 +16,8 @@ export default defineConfig({
   use: {
     ...devices['Desktop Chrome'],
     trace: 'off',
+    // Antes de entrar la consola sigue el idioma del navegador: las pruebas la ven en español.
+    locale: 'es-UY',
     launchOptions: {
       args: ['--host-resolver-rules=MAP *.localhost 127.0.0.1', '--no-proxy-server'],
     },

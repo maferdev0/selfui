@@ -10,7 +10,7 @@ export const SIZES = [
 export type Size = (typeof SIZES)[number]
 
 /** Opciones de contexto para un tamaño: los táctiles emulan un teléfono (puntero grueso, sin hover). */
-export const contextFor = (s: Size) => ({ viewport: { width: s.width, height: s.height }, hasTouch: s.touch, isMobile: s.touch })
+export const contextFor = (s: Size) => ({ viewport: { width: s.width, height: s.height }, hasTouch: s.touch, isMobile: s.touch, locale: 'es-UY' })
 
 /**
  * Lo que se ve mal a este ancho, como lista legible (vacía si está todo bien):
@@ -45,7 +45,7 @@ export async function audit(page: Page, size: Size): Promise<string[]> {
       // Una columna principal con scroll (`.work-main`, `.chat-pane`, …) no: si se desplaza a lo ancho,
       // en la práctica es la página la que se desplaza (la `.console-shell` recorta, así que el
       // `scrollingElement` nunca lo nota).
-      const SCROLLERS = '.table-scroll, .md-code pre, .tool-body pre, .file-text, .work-index, .console-nav, .thumb, .vthumb, .preview-fit'
+      const SCROLLERS = '.table-scroll, .md-code pre, .tool-body pre, .file-text, .work-index, .sidebar-nav, .thumb, .vthumb, .preview-fit'
       const contained = (el: Element) => {
         for (let a = el.parentElement; a && a !== document.body; a = a.parentElement) {
           // Recortar a propósito (overflow hidden/clip, como el «…» de un resumen) no desplaza nada; la
