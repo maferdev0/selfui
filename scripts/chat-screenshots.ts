@@ -50,7 +50,7 @@ const proposal = (title: string, rationale: string, axes: Record<string, string>
 async function capture(p: Page, name: string) {
   await p.evaluate(() => document.fonts.ready)
   for (const theme of ['light', 'dark'] as const) {
-    await p.getByRole('radio', { name: theme === 'light' ? 'Claro' : 'Oscuro' }).check()
+    await p.evaluate((t) => { localStorage.setItem('selfui.theme', t); document.documentElement.dataset.theme = t }, theme)
     await p.mouse.move(0, 0)
     await p.waitForTimeout(400)
     await p.screenshot({ path: `docs/design/chat-${name}-${theme}.png` })
@@ -60,7 +60,7 @@ async function capture(p: Page, name: string) {
 const teardown = await globalSetup()
 const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP *.localhost 127.0.0.1', '--no-proxy-server'] })
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+  const context = await browser.newContext({ locale: 'es-UY', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
   const p = await context.newPage()
   await p.goto(`${ADMIN}/api/health`)
   await call(p, 'POST', '/api/auth/install', { token: process.env.TEST_CHAT_INSTALL_TOKEN, username: 'martin', password: 'una-clave-larga' })
@@ -139,6 +139,40 @@ try {
   await p.frameLocator('iframe[title="Vista previa del borrador"]').getByText('Bicicletas que vuelven a andar.').waitFor()
   await p.waitForTimeout(500)
   await capture(p, 'build')
+
+  // 5. Menú contextual (clic derecho en la conversación) y la barra de búsqueda que abre.
+  const box = (await log.boundingBox())!
+  await p.mouse.click(box.x + box.width / 2, box.y + 80, { button: 'right' })
+  await p.getByRole('menu').waitFor()
+  await capture(p, 'context-menu')
+  await p.getByRole('menuitem', { name: 'Buscar' }).click()
+  await p.getByRole('searchbox').fill('turnos')
+  await capture(p, 'search')
+  await p.getByRole('button', { name: 'Cerrar la búsqueda' }).click()
+
+  // 6. Aviso al copiar: una toma por tema, cada una con el aviso recién mostrado.
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  for (const theme of ['light', 'dark'] as const) {
+    await p.evaluate((t) => { localStorage.setItem('selfui.theme', t); document.documentElement.dataset.theme = t }, theme)
+    await log.getByRole('button', { name: 'Copiar texto' }).last().click()
+    await p.getByText('Texto copiado').waitFor()
+    await p.waitForTimeout(250)
+    await p.screenshot({ path: `docs/design/chat-toast-${theme}.png` })
+    await p.getByText('Texto copiado').waitFor({ state: 'detached' })
+  }
+
+  // 7. Una imagen adjunta en el compositor, con su miniatura.
+  await p.locator('#composer-files').setInputFiles('src/web/public/logo-512.png')
+  await p.locator('.chip-thumb').waitFor()
+  await composer.fill('Usá este logo en la cabecera.')
+  await p.locator('.chip[data-status="ready"]').waitFor()
+  await capture(p, 'composer-image')
+
+  // 8. Barra lateral plegada a íconos.
+  await p.getByRole('button', { name: 'Plegar la barra lateral' }).click()
+  await p.waitForTimeout(300)
+  await capture(p, 'sidebar-collapsed')
+  await p.getByRole('button', { name: 'Desplegar la barra lateral' }).click()
 } finally {
   await browser.close()
   await teardown()

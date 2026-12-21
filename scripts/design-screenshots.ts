@@ -10,7 +10,7 @@ const ADMIN = 'http://admin.localhost:3100'
 const teardown = await globalSetup()
 const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP *.localhost 127.0.0.1', '--no-proxy-server'] })
 try {
-  const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2 })
+  const context = await browser.newContext({ locale: 'es-UY', viewport: { width: 1360, height: 900 }, deviceScaleFactor: 2 })
   const page = await context.newPage()
   await page.goto(`${ADMIN}/`)
   await page.getByLabel(/clave de instalación/i).waitFor()
@@ -37,7 +37,7 @@ try {
   await page.getByText(/poné un nombre/i).waitFor()
   await page.evaluate(() => document.fonts.ready)
   for (const theme of ['light', 'dark'] as const) {
-    await page.getByRole('radio', { name: theme === 'light' ? 'Claro' : 'Oscuro' }).check()
+    await page.evaluate((t) => { localStorage.setItem('selfui.theme', t); document.documentElement.dataset.theme = t }, theme)
     await page.mouse.move(0, 0)
     await page.screenshot({ path: `docs/design/console-sample-${theme}.png`, fullPage: true })
   }

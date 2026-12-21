@@ -11,18 +11,23 @@ Muestras (2x, se regeneran con los scripts de `scripts/`, ver cada sección):
 ## Estructura
 
 - **Páginas de entrada** (`ui/Sheet.tsx`: instalar, acceso, puesta en marcha): barra superior de
-  56 px con el signo, `selfui` y una pill en mono con `consola · <host>`; debajo, tres columnas
-  centradas (pasos · columna principal de 40 rem · notas en gris) y el pie con tema e idioma.
-  Por debajo de 1100 px las notas pasan bajo la columna; por debajo de 720 px los pasos son una
-  fila.
-- **Consola** (`routes/Console.tsx`): barra superior con el signo, una barra inclinada gris y el
-  nombre del sitio (ruta del tipo «signo / sitio»), la pill del host, y a la derecha
-  deshacer/rehacer, el borrador, **Publicar** (botón primario) y Salir. Debajo, las secciones como
-  **pestañas subrayadas**: texto gris, la actual en tinta con un subrayado de 2 px; al pasar, un
-  fondo gris redondeado detrás del rótulo. Cada pantalla abre con una **barra de herramientas** de
-  48 px (nombre de la sección y datos en mono, o las etapas y el modelo en el chat).
-- **Pie**: versión y fecha en mono gris; a la derecha, tema (Auto/Claro/Oscuro) e idioma (ES/EN)
-  como controles segmentados chicos.
+  56 px con el logo y `selfui`; debajo, tres columnas centradas (pasos · columna principal de
+  40 rem · notas en gris). Por debajo de 1100 px las notas pasan bajo la columna; por debajo de
+  720 px los pasos son una fila. Instalar y entrar siguen el idioma y el tema del navegador, sin
+  selector; la puesta en marcha ya usa lo elegido en Ajustes.
+- **Consola** (`routes/Console.tsx`, `ui/Sidebar.tsx`): una **barra lateral** a la izquierda (logo y
+  nombre del sitio, que es el `h1`; las cinco secciones con ícono y rótulo: Chat, Versiones,
+  Contenido, Envíos, Archivos; y **Cerrar sesión** al pie). La actual: fondo del color de la
+  página, filete y peso 500, con `aria-current`. Se **pliega** a una columna de íconos (botón con
+  `aria-expanded`; cada sección con `aria-label` y `title`) y se recuerda en `localStorage`
+  (`selfui.sidebar`). A la derecha, el área principal: una **barra de arriba** de 48 px con
+  deshacer/rehacer, el borrador y **Publicar** (botón primario); los avisos; la pantalla; y una
+  **barra de abajo** fina con solo el **engranaje de Ajustes** en la esquina derecha
+  (`aria-label` «Ajustes»).
+- **Sin explicaciones en la interfaz.** Rótulos, valores, acciones, estado real, errores y
+  validación; una frase de consecuencia solo en confirmaciones destructivas y un renglón en los
+  estados vacíos. Lo que explica por qué la interfaz hace algo vive en este documento y en el
+  README, no en pantalla.
 
 ## Tipografía
 
@@ -78,7 +83,7 @@ los campos, 3:1. El azul y el rojo puros (`#0070f3`, `#e00`) dan 4.5 sobre blanc
 - **Campos**: 40 px, borde `--gray-4`, radio 6; al enfocar, borde de tinta y anillo azul de 2 px.
   Rótulo arriba (13 px, 500), ayuda abajo en gris, error en rojo con ✕ y borde rojo. Etiqueta real,
   `aria-describedby`, `aria-invalid`.
-- **Control segmentado** (idioma, tema, esfuerzo, dispositivo): grupo con borde y 2 px de aire; el
+- **Control segmentado** (idioma, tema, dispositivo): grupo con borde y 2 px de aire; el
   segmento elegido lleno de gris con un borde interior de 3:1 y peso 500. Son radios nativos:
   flechas del teclado.
 - **Pills de estado** (`ui/Stamp.tsx`): punto de color + **el estado escrito**. Borrador, en curso,
@@ -95,7 +100,22 @@ los campos, 3:1. El azul y el rojo puros (`#0070f3`, `#e00`) dan 4.5 sobre blanc
 - **Vacío**: panel con borde y el texto centrado en gris.
 - **Código y archivos**: bloque en `--bg-subtle` con borde, radio 8 y Geist Mono; resaltado sobrio
   (palabras clave en azul, cadenas y atributos en gris, comentarios en itálica).
-- **Signo**: el de selfui, un disco lleno con la cruz de registro calada (`ui/icons.tsx`).
+- **Logo**: el cuadrado redondeado de selfui (`src/web/public/logo-*.png`, `favicon.ico`,
+  `apple-touch-icon.png`), como `<img>` decorativo (`Logo` en `ui/icons.tsx`); el nombre va al lado
+  en texto. Fuera del cuadrado es transparente, sin halo sobre fondo oscuro.
+- **Íconos**: trazos de 1.5 px a 16 px en `currentColor` (`ui/icons.tsx`); un botón de solo ícono
+  (`.icon-btn`) lleva siempre `aria-label` y `title`.
+- **Números en círculo** (pasos de la instalación, etapas del chat): `inline-flex` centrado,
+  `line-height: 1` y cifras tabulares; `--digit-nudge` (1 px) baja la cifra porque Geist la dibuja
+  apenas alta. Medido a 2x en claro y oscuro: el mismo aire arriba y abajo.
+- **Menú contextual** (`ui/ContextMenu.tsx`): caja de radio 8 con la sombra de menú, renglones de
+  32 px (44 con dedo) con ícono gris. `role="menu"`, el primer ítem con foco, flechas, Inicio/Fin,
+  Enter; Escape, tocar afuera, desplazar o cambiar el tamaño lo cierran; siempre dentro del
+  viewport.
+- **Aviso breve** (`ui/Toast.tsx`): una pill en tinta llena arriba al centro, bajo la barra de
+  arriba, ≈ 2 s; los errores en rojo. La región (`role="status"`, `aria-live="polite"`) existe
+  siempre y nunca toma el foco. Lo usan copiar un mensaje, copiar un bloque de código y «Copiar»
+  del menú contextual.
 
 ## Movimiento
 
@@ -111,21 +131,27 @@ teclado; `lang` del documento sigue al idioma elegido.
 
 ## Tema e idioma
 
+Se eligen en **Ajustes → Apariencia** (Auto/Claro/Oscuro; Español/English), no en una barra.
+
 - Tema: sigue a `prefers-color-scheme` mientras está en Auto; Claro/Oscuro se guardan en
   `localStorage` (`selfui.theme`) y se aplican antes del primer render desde el bundle (la CSP no
   permite script en línea).
-- Idioma: el elegido en el navegador (`selfui.locale`); si no hay, `settings.locale`, que llega
-  con `/api/auth/state` antes de entrar.
+- Idioma: el elegido en Ajustes (`selfui.locale`, en este navegador); si no hay, `settings.locale`.
+  Antes de entrar (instalar, acceso), el del navegador (`navigator.languages`: español si lo pide,
+  si no inglés) y el tema del sistema, ignorando lo guardado.
 
 ## Chat
 
 Muestras a 2x en claro y oscuro: `chat-brief-*.png`, `chat-brief-card-*.png`, `chat-proposals-*.png`,
-`chat-build-*.png` (`npx tsx scripts/chat-screenshots.ts`, conversación guionada en el proveedor
-simulado).
+`chat-build-*.png`, `chat-context-menu-*.png`, `chat-search-*.png`, `chat-toast-*.png`,
+`chat-composer-image-*.png`, `chat-sidebar-collapsed-*.png` (`npx tsx scripts/chat-screenshots.ts`,
+conversación guionada en el proveedor simulado).
 
-- **Barra de herramientas**: las etapas como pasos numerados en círculos (el actual lleno de tinta,
-  los hechos en gris), y a la derecha el modelo como selector fantasma, el esfuerzo como control
-  segmentado, búsqueda web, Compactar y «Nuevas propuestas».
+- **Etapa**: arriba de la conversación, un renglón fino con las etapas en círculos (el actual lleno
+  de tinta, los hechos con ✓) y, en desarrollo, «Nuevas propuestas» como botón terciario. No hay
+  otra barra: las opciones del turno viven en el compositor.
+- **Búsqueda web**: siempre activa cuando el modelo la tiene; no hay opción.
+- **Resumen del historial**: automático, sin botón (ver el README).
 - **Dos columnas**: la conversación (fondo blanco/negro) y, tras un separador de 1 px que se
   arrastra o se mueve con flechas (azul al tomarlo), el panel de la etapa sobre `--bg-subtle`: el
   brief, la galería de propuestas o la vista previa.
@@ -141,8 +167,19 @@ simulado).
 - **Propuestas**: tarjetas con la página real reducida (cada iframe con su token y `sandbox`), su
   número en una pill sobre la miniatura, título, razón, los cuatro ejes en mono y «Usar esta». La
   usada lleva el borde en tinta y la pill «Usada». Por rondas, la más nueva arriba.
-- **Compositor**: una caja de radio 12 con el texto arriba y, adentro, Adjuntar, la ayuda de
-  teclado y **Enviar** en pill primaria. Al enfocar, la caja toma el anillo azul.
+- **Compositor**: una caja de radio 12: los adjuntos arriba, el texto, y una fila con el clip
+  (Adjuntar archivos), el **modelo** y el **esfuerzo** como selectores compactos (píldora sin
+  borde con flecha; el nombre largo se corta con «…») y, a la derecha, **Enviar** (círculo de tinta
+  con la flecha) o **Detener** (cuadrado). Al enfocar, la caja toma el anillo azul.
+- **Adjuntos**: una imagen es una miniatura de 56 px (URL `blob:` que se revoca al quitarla, al
+  enviar o al desmontar) con el progreso encima; otro archivo, un renglón con ícono, nombre y
+  tamaño. La × arriba a la derecha (44 × 44 con dedo) se usa con teclado. Subiendo: barra azul al
+  pie y el porcentaje; si falla: borde rojo de trazos y el motivo escrito.
+- **Buscar**: no hay botón ni campo a la vista. Clic derecho en la conversación abre un menú propio
+  con «Buscar» (y «Copiar» si hay texto elegido); Shift + clic derecho, los campos, el compositor y
+  la vista previa conservan el menú del navegador. «Buscar» baja una barra desde arriba de la
+  conversación (lupa, campo, ×); también la abren Ctrl/Cmd + F con el foco en el chat y, con el
+  dedo, mantener apretado 500 ms. Escape o la × la esconden.
 - **Imágenes remotas**: una imagen `https:` del Markdown no se pide al mostrarse: queda un marcador
   con borde de trazos, el host y el alt, y «Cargar imagen» la trae; las de `/api/attachments/…` se
   ven enseguida.
@@ -195,15 +232,14 @@ Muestras a 2x: `content-light.png`, `content-dark.png`, `submissions-light.png`,
   hueco). Borrar pasa por un diálogo; 50 por página.
 - **Archivos**: solo lectura; el código en un bloque de código. Las imágenes del sitio, sobre un
   damero gris.
-- **Ajustes**: secciones A–E (sitio, claves, modelos, historial, cuenta) con la letra en un círculo
-  y su título; cada una guarda por su cuenta.
+- **Ajustes**: secciones con su título (apariencia, sitio, claves, modelos, historial, cuenta);
+  apariencia se aplica al instante y el resto guarda cada una por su cuenta.
 
 ## Responsive
 
-De 320 px a pantallas anchas, sin scroll horizontal de la página: lo que es ancho de por sí (las
-pestañas de secciones, la tira de la lista lateral, una tabla, el código) se desplaza dentro de su
+De 320 px a pantallas anchas, sin scroll horizontal de la página: lo que es ancho de por sí (la tira de la lista lateral, una tabla, el código) se desplaza dentro de su
 caja o se reacomoda. Muestras a 2x en 390 × 844: `phone-chat-light.png`, `phone-chat-dark.png`,
-`phone-chat-preview-light.png`, `phone-versions-light.png`, `phone-content-light.png`,
+`phone-chat-preview-light.png`, `phone-chat-menu-light.png` (el cajón abierto), `phone-versions-light.png`, `phone-content-light.png`,
 `phone-settings-light.png` (`npx tsx scripts/responsive-screenshots.ts`; con `--all <dir>` saca
 todas las pantallas en los cuatro anchos e imprime la auditoría).
 
@@ -211,10 +247,9 @@ todas las pantallas en los cuatro anchos e imprime la auditoría).
 
 | Corte | Qué cambia |
 | --- | --- |
-| ≤ 1360 px | La barra superior esconde la pill del host. |
 | ≤ 900 px (`NARROW`) | Chat en pestañas; Versiones muestra árbol o versión; la lista lateral es una tira de pestañas; comparar apila A sobre B. |
-| ≤ 640 px (`PHONE`) | Secciones en un menú; acciones del borrador en un segundo renglón; una columna; tablas en renglones rótulo/valor. |
-| ≤ 400 px | La marca queda solo como signo (el nombre sigue para lectores de pantalla). |
+| ≤ 640 px (`PHONE`) | La barra lateral es un cajón; la barra de arriba suma el botón de menú y el sitio; deshacer y rehacer, solo flecha; una columna; tablas en renglones rótulo/valor. |
+| ≤ 400 px | La barra de arriba esconde el id del borrador. |
 | `pointer: coarse` | Objetivos de 44 × 44 (`--control-h`), nada que solo aparezca con hover. |
 
 - **Un solo árbol.** Los cortes cambian CSS y atributos (`useMedia` solo para `role`, `data-*` y
@@ -224,15 +259,15 @@ todas las pantallas en los cuatro anchos e imprime la auditoría).
 - **Chat angosto:** un `tablist` «Vista del chat» con Conversación (por defecto) y el panel de la
   etapa (Brief, Propuestas o Vista previa), pestañas subrayadas como las de las secciones. El
   compositor queda siempre al pie de la conversación; la pill «En curso» se ve desde las dos
-  pestañas. Buscar se abre con su botón. La barra es un renglón: las etapas (solo el número de las
-  que no están en curso) y un botón con el modelo actual (`aria-expanded`) que despliega modelo,
-  esfuerzo, búsqueda web y acciones. La vista previa oculta guarda su último tamaño.
+  pestañas. Las etapas muestran solo el número (o ✓) de las que no están en curso. El modelo y el
+  esfuerzo siguen en el compositor. La vista previa oculta guarda su último tamaño.
 - **Versiones angosto:** primero el árbol; elegir una versión muestra su ficha con «← Árbol» para
   volver (el foco va al título y vuelve al renglón). Los diálogos caben en la pantalla
   (`max-height` en `dvh`) y desplazan su cuerpo, con el pie siempre visible.
-- **Menú de secciones** (≤ 640 px): un botón con borde y el nombre de la sección actual
-  (`aria-expanded`, `aria-controls`); las seis secciones en dos columnas de renglones de 48 px, la
-  actual con fondo gris; Escape cierra y devuelve el foco.
+- **Cajón** (≤ 640 px): el botón de menú (`aria-label` «Abrir menú») saca la barra lateral desde la
+  izquierda (`min(18rem, 85vw)`) sobre un velo; es un diálogo modal: el foco entra y queda adentro,
+  Escape, la × o el velo lo cierran y devuelven el foco al botón, y la página no se desplaza
+  detrás. Cerrado, queda `inert` y fuera de la vista.
 - **Tablas apiladas** (`ledger-stack`): en teléfono cada fila es un bloque con el rótulo de la
   columna (`data-label`) a la izquierda y lo de la celda a la derecha. Llevan roles explícitos
   (`table`, `rowgroup`, `row`, `columnheader`, `rowheader`, `cell`): `display: block/grid` borra la

@@ -71,6 +71,18 @@ Los pasos:
    pidiendo cambios y, cuando una versión te convence, la publicás. Hasta entonces el dominio
    público muestra una página "En construcción".
 
+Cómo se comporta el chat (la consola no lo explica en pantalla):
+
+- El modelo y el esfuerzo se eligen en el propio compositor. Tema e idioma están en Ajustes →
+  Apariencia; Ajustes se abre con el engranaje de abajo a la derecha.
+- La búsqueda web va siempre que el modelo elegido la tenga; no hay opción para apagarla.
+- La conversación se resume sola cuando se acerca al límite de contexto del modelo, para no
+  mandar el historial entero en cada turno; no hay botón para hacerlo a mano. Además, la parte fija
+  de las instrucciones se marca para la caché del proveedor (Anthropic y OpenAI; Google la cachea
+  sola) y los resultados largos de herramientas viejas se recortan.
+- Buscar en la conversación: clic derecho → Buscar, Ctrl/Cmd + F con el foco en el chat o, en el
+  teléfono, mantener apretado.
+
 Usá siempre `https://` para la consola. La imagen corre en modo producción y ahí la cookie de
 sesión lleva `Secure`: por HTTP no se puede mantener la sesión (la única excepción práctica es
 `http://admin.localhost` en Chrome, ver [Desarrollo local](#desarrollo-local)).

@@ -54,7 +54,7 @@ async function change(page: Page, html: string, summary: string) {
 async function capture(p: Page, name: string) {
   await p.evaluate(() => document.fonts.ready)
   for (const theme of ['light', 'dark'] as const) {
-    await p.getByRole('radio', { name: theme === 'light' ? 'Claro' : 'Oscuro' }).check()
+    await p.evaluate((t) => { localStorage.setItem('selfui.theme', t); document.documentElement.dataset.theme = t }, theme)
     await p.mouse.move(0, 0)
     await p.waitForTimeout(1200)
     await p.screenshot({ path: `docs/design/versions-${name}-${theme}.png` })
@@ -64,7 +64,7 @@ async function capture(p: Page, name: string) {
 const teardown = await globalSetup()
 const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP *.localhost 127.0.0.1', '--no-proxy-server'] })
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+  const context = await browser.newContext({ locale: 'es-UY', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
   const p = await context.newPage()
   await p.goto(`${ADMIN}/api/health`)
   await ok(p, 'POST', '/api/auth/install', { token: process.env.TEST_VERSIONS_INSTALL_TOKEN, username: 'martin', password: 'una-clave-larga' })
@@ -134,7 +134,7 @@ try {
   await p.getByRole('tree').waitFor()
   for (const theme of ['light', 'dark'] as const) {
     // Con el diálogo abierto el resto de la página queda inerte: el tema se elige antes de abrirlo.
-    await p.getByRole('radio', { name: theme === 'light' ? 'Claro' : 'Oscuro' }).check()
+    await p.evaluate((t) => { localStorage.setItem('selfui.theme', t); document.documentElement.dataset.theme = t }, theme)
     await p.getByRole('button', { name: 'Publicar', exact: true }).first().click()
     await p.getByRole('dialog').waitFor()
     await p.mouse.move(0, 0)

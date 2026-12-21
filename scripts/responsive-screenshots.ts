@@ -1,6 +1,6 @@
 /**
- * Capturas de la consola en un teléfono (390×844, a 2x): docs/design/phone-{chat,chat-preview,versions,
- * content,settings}-light.png y phone-chat-dark.png, con un sitio armado por la API sobre el proveedor
+ * Capturas de la consola en un teléfono (390×844, a 2x): docs/design/phone-{chat,chat-preview,chat-menu,
+ * versions,content,settings}-light.png y phone-chat-dark.png, con un sitio armado por la API sobre el proveedor
  * simulado. Con `--all <carpeta>` además guarda cada pantalla a 320, 390, 768 y 1280 px (a 1x) en esa
  * carpeta, para revisar a mano lo que la prueba responsiva mide.
  * Uso: npx tsx scripts/responsive-screenshots.ts [--all /tmp/capturas]
@@ -77,7 +77,7 @@ const firstNode = (p: Page) => p.getByRole('tree').getByRole('treeitem').first()
 const SHOTS: Shot[] = [
   { name: 'chat', path: '/' },
   { name: 'chat-preview', path: '/', before: (p) => narrowTab(p, /Vista previa/) },
-  { name: 'chat-menu', path: '/', before: async (p) => { if (p.viewportSize()!.width <= 640) await p.getByRole('button', { name: /Secciones/ }).click() } },
+  { name: 'chat-menu', path: '/', before: async (p) => { if (p.viewportSize()!.width <= 640) await p.getByRole('button', { name: 'Abrir menú' }).click() } },
   { name: 'versions', path: '/versions' },
   { name: 'versions-panel', path: '/versions', before: (p) => firstNode(p).click() },
   {
@@ -87,14 +87,6 @@ const SHOTS: Shot[] = [
       await firstNode(p).click()
       await p.getByRole('button', { name: 'Comparar con…' }).click()
       await p.getByRole('tree').locator('[role="treeitem"][aria-selected]').nth(1).click()
-    },
-  },
-  {
-    name: 'chat-model',
-    path: '/',
-    before: async (p) => {
-      const toggle = p.locator('.ticket-more-toggle')
-      if (await toggle.isVisible()) await toggle.click()
     },
   },
   { name: 'versions-prune', path: '/versions', before: (p) => p.getByRole('button', { name: 'Compactar historial' }).click() },
@@ -115,7 +107,7 @@ const SHOTS: Shot[] = [
   { name: 'settings-models', path: '/settings', before: (p) => p.locator('table.ledger-stack').nth(1).scrollIntoViewIfNeeded() },
 ]
 /** Las cinco del documento de diseño, a 390×844. */
-const DOCS = ['chat', 'chat-preview', 'versions', 'content', 'settings']
+const DOCS = ['chat', 'chat-preview', 'chat-menu', 'versions', 'content', 'settings']
 
 async function settle(p: Page) {
   await p.evaluate(() => document.fonts.ready)
@@ -142,7 +134,7 @@ async function shoot(browser: Browser, storage: Awaited<ReturnType<import('@play
 const teardown = await globalSetup()
 const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP *.localhost 127.0.0.1', '--no-proxy-server'] })
 try {
-  const base = await browser.newContext({ viewport: { width: 1280, height: 800 } })
+  const base = await browser.newContext({ locale: 'es-UY', viewport: { width: 1280, height: 800 } })
   const p = await base.newPage()
   await p.goto(`${ADMIN}/api/health`)
   await ok(p, 'POST', '/api/auth/install', { token: process.env.TEST_RESPONSIVE_INSTALL_TOKEN, username: 'martin', password: 'una-clave-larga' })

@@ -59,18 +59,18 @@ const SVG = '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160" vi
 async function capture(p: Page, name: string, themes: ('light' | 'dark')[]) {
   await p.evaluate(() => document.fonts.ready)
   for (const theme of themes) {
-    await p.getByRole('radio', { name: theme === 'light' ? 'Claro' : 'Oscuro' }).check()
+    await p.evaluate((t) => { localStorage.setItem('selfui.theme', t); document.documentElement.dataset.theme = t }, theme)
     await p.mouse.move(0, 0)
     await p.waitForTimeout(600)
     await p.screenshot({ path: `docs/design/${name}-${theme}.png` })
   }
-  await p.getByRole('radio', { name: 'Claro' }).check()
+  await p.evaluate(() => { localStorage.setItem('selfui.theme', 'light'); document.documentElement.dataset.theme = 'light' })
 }
 
 const teardown = await globalSetup()
 const browser = await chromium.launch({ args: ['--host-resolver-rules=MAP *.localhost 127.0.0.1', '--no-proxy-server'] })
 try {
-  const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
+  const context = await browser.newContext({ locale: 'es-UY', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2 })
   const p = await context.newPage()
   await p.goto(`${ADMIN}/api/health`)
   await ok(p, 'POST', '/api/auth/install', { token: process.env.TEST_CONTENT_INSTALL_TOKEN, username: 'martin', password: 'una-clave-larga' })
