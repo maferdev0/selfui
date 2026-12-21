@@ -30,7 +30,7 @@ export function Login({ onDone }: { onDone: () => void }) {
   }
 
   return (
-    <Sheet gutter={<p className="meta">{location.host}</p>} notes={<p className="note">{t('login.note')}</p>}>
+    <Sheet>
       <form className="grid max-w-[24rem] gap-7" onSubmit={submit} noValidate>
         <ScreenHead kicker={t('login.kicker')} title={t('login.title')} />
         {error ? (

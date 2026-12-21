@@ -154,11 +154,10 @@ export function ProposalGallery({ rounds, running, onUse, onMore, onDiscard }: P
   return (
     <section className="gallery" aria-labelledby={headingId}>
       <div className="pane-sheet-head">
-        <p className="kicker">02 — {t('proposals.kicker')}</p>
         <h2 id={headingId} className="pane-title">
           {t('proposals.region')}
         </h2>
-        <p className="lead">{total === 0 ? t('proposals.empty') : t('proposals.lead')}</p>
+        {total === 0 ? <p className="lead">{t('proposals.empty')}</p> : null}
       </div>
       {ordered.map((r) => {
         const list = enlarged ? r.proposals.filter((p) => p.id === enlarged) : r.proposals

@@ -1,12 +1,15 @@
-import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type DragEvent, type KeyboardEvent, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import { useT } from '../i18n'
 import { Button } from '../ui/Button'
 import { NARROW, useMedia } from '../ui/breakpoints'
+import { ContextMenu, type MenuItem } from '../ui/ContextMenu'
+import { CopyIcon, Cross, SearchIcon } from '../ui/icons'
 import { Stamp } from '../ui/Stamp'
+import { useCopy } from '../ui/Toast'
 import { BriefCard, BriefSheet, StageIndex } from '../chat/BriefCard'
 import { Composer, useUploads, type ComposerHandle } from '../chat/Composer'
 import { MessageList } from '../chat/MessageList'
-import { ModelPicker, useModels, type Models } from '../chat/ModelPicker'
+import { useModels, type Models } from '../chat/ModelPicker'
 import { PreviewPane } from '../chat/PreviewPane'
 import { ProposalGallery } from '../chat/ProposalGallery'
 import { pendingBrief, stageOf, type ChatProblem, type UseChat } from '../chat/useChat'
@@ -18,6 +21,9 @@ const WIDTH_KEY = 'selfui.chatWidth'
 const WIDTH_MIN = 28
 const WIDTH_MAX = 72
 const WIDTH_DEFAULT = 46
+/** Mantener apretado (ms) con el dedo abre la búsqueda: el clic derecho no existe en un teléfono. */
+export const LONG_PRESS_MS = 500
+const LONG_PRESS_SLOP = 10
 
 /** Ancho de la conversación en % de la mesa; se recuerda en este navegador. */
 function usePaneWidth(): [number, (w: number) => void] {
@@ -37,13 +43,19 @@ function usePaneWidth(): [number, (w: number) => void] {
   return [width, set]
 }
 
+/** Donde el clic derecho y el dedo sostenido son del navegador: campos, el compositor, la vista previa. */
+const NATIVE_MENU = 'input, textarea, select, [contenteditable], .composer, iframe, .chat-search'
+
 /**
- * La pantalla de todos los días: la conversación a la izquierda (transcripción y compositor) y,
- * a la derecha, lo que corresponde a la etapa: la ficha del brief, la galería de propuestas o la
+ * La pantalla de todos los días: la conversación a la izquierda (etapa, transcripción y compositor)
+ * y, a la derecha, lo que corresponde a la etapa: la ficha del brief, la galería de propuestas o la
  * vista previa del borrador. La conversación (`chat`) vive en la consola, así sigue al cambiar de
  * pantalla. Con `hidden` (en otra pantalla) queda montada, así no se pierde lo que se estaba
  * escribiendo ni los adjuntos, pero fuera de la vista y del teclado (`inert`) y sin los iframes
  * del panel.
+ *
+ * Buscar no tiene botón: clic derecho en la conversación → «Buscar», Ctrl/Cmd+F o, con el dedo,
+ * mantener apretado. La barra baja desde arriba de la conversación y la × la esconde.
  */
 export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = false }: { chat: UseChat; onChooseBranch: () => void; onOpenHistorySettings?: () => void; hidden?: boolean }) {
   const t = useT()
@@ -55,7 +67,6 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
   const [query, setQuery] = useState('')
   const [dragging, setDragging] = useState(false)
   const [resizing, setResizing] = useState(false)
-  const [compactStatus, setCompactStatus] = useState<'idle' | 'busy' | 'done'>('idle')
   const [width, setWidth] = usePaneWidth()
   const stage = stageOf(chat.state)
   const brief = pendingBrief(chat.state)
@@ -64,14 +75,10 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
   const narrow = useMedia(NARROW)
   const [view, setView] = useState<ChatView>('conversation')
   const [searchOpen, setSearchOpen] = useState(false)
-  // En un teléfono el modelo, el esfuerzo y las acciones de la barra se despliegan con un botón.
-  const [moreOpen, setMoreOpen] = useState(false)
-  const moreShown = moreOpen || Boolean(models.error)
-  const pickModel = () => {
-    setMoreOpen(true)
-    requestAnimationFrame(() => modelSelect.current?.focus())
-  }
   const searchInput = useRef<HTMLInputElement>(null)
+  const [menu, setMenu] = useState<{ x: number; y: number; selection: string } | null>(null)
+  const copy = useCopy({ ok: t('toast.copied'), failed: t('toast.copyFailed') })
+  const pickModel = () => modelSelect.current?.focus()
   const paneLabel = t(stage === 'brief' ? 'chat.view.brief' : stage === 'proposals' ? 'chat.view.proposals' : 'chat.view.preview')
   const tabs: { id: ChatView; label: string }[] = [
     { id: 'conversation', label: t('chat.view.conversation') },
@@ -95,16 +102,66 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
 
   const regenerate = useCallback((id: string) => void chat.regenerate(id), [chat])
 
-  const compact = async () => {
-    setCompactStatus('busy')
-    const ok = await chat.compact()
-    setCompactStatus(ok ? 'done' : 'idle')
+  // ── Búsqueda ──
+  const openSearch = useCallback(() => {
+    setView('conversation')
+    setSearchOpen(true)
+    requestAnimationFrame(() => {
+      searchInput.current?.focus()
+      searchInput.current?.select()
+    })
+  }, [])
+  const closeSearch = () => {
+    setSearchOpen(false)
+    setQuery('')
+    requestAnimationFrame(() => document.querySelector<HTMLElement>('.chat-screen .transcript')?.focus())
   }
+  // Ctrl/Cmd+F con el foco en la pantalla del chat (o en ningún lado): la búsqueda propia.
   useEffect(() => {
-    if (compactStatus !== 'done') return
-    const timer = setTimeout(() => setCompactStatus('idle'), 4000)
-    return () => clearTimeout(timer)
-  }, [compactStatus])
+    if (hidden) return
+    const onKey = (e: globalThis.KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || e.key.toLowerCase() !== 'f') return
+      const el = document.activeElement
+      const inChat = !el || el === document.body || el.closest('.chat-screen') !== null
+      if (!inChat || document.querySelector('dialog[open]')) return
+      e.preventDefault()
+      openSearch()
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hidden, openSearch])
+
+  // Menú contextual propio en la conversación; Shift+clic derecho deja el del navegador.
+  const closeMenu = useCallback(() => setMenu(null), [])
+  const onContextMenu = (e: MouseEvent<HTMLElement>) => {
+    if (e.shiftKey || (e.target as Element).closest(NATIVE_MENU)) return
+    // Con el dedo, mantener apretado ya abre la búsqueda (más abajo): el menú del sistema queda.
+    if ((e.nativeEvent as globalThis.PointerEvent).pointerType === 'touch') return
+    e.preventDefault()
+    const sel = window.getSelection()
+    const selection = sel && !sel.isCollapsed && e.currentTarget.contains(sel.anchorNode) ? sel.toString() : ''
+    setMenu({ x: e.clientX, y: e.clientY, selection })
+  }
+  const menuItems: MenuItem[] = [
+    ...(menu?.selection ? [{ id: 'copy', label: t('chat.menu.copy'), icon: <CopyIcon />, onSelect: () => void copy(menu.selection) }] : []),
+    { id: 'search', label: t('chat.menu.search'), icon: <SearchIcon />, onSelect: openSearch },
+  ]
+  // Mantener apretado con el dedo (≥ 500 ms, sin moverse) abre la búsqueda.
+  const press = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null)
+  const cancelPress = () => {
+    if (press.current) clearTimeout(press.current.timer)
+    press.current = null
+  }
+  const onPressStart = (e: PointerEvent<HTMLElement>) => {
+    if (e.pointerType !== 'touch' || (e.target as Element).closest(NATIVE_MENU)) return
+    cancelPress()
+    press.current = { x: e.clientX, y: e.clientY, timer: setTimeout(() => (cancelPress(), openSearch()), LONG_PRESS_MS) }
+  }
+  const onPressMove = (e: PointerEvent<HTMLElement>) => {
+    const p = press.current
+    if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > LONG_PRESS_SLOP) cancelPress()
+  }
+  useEffect(() => cancelPress, [])
 
   // Soltar archivos en cualquier lugar de la columna de la conversación.
   const hasFiles = (e: DragEvent) => [...e.dataTransfer.types].includes('Files')
@@ -147,33 +204,6 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
 
   return (
     <div className="chat-screen" hidden={hidden} inert={hidden}>
-      <div className="ticket">
-        <StageIndex stage={stage} compact />
-        <span className="slug-spacer" />
-        <button type="button" className="ticket-more-toggle" aria-expanded={moreShown} aria-controls="chat-ticket-more" onClick={() => setMoreOpen(!moreShown)}>
-          <span className="ticket-label">{t('model.label')}</span>
-          <span className="ticket-more-model">{models.current ? models.labelOf(models.current) : '…'}</span>
-          <span aria-hidden="true">{moreShown ? '▴' : '▾'}</span>
-        </button>
-        <div id="chat-ticket-more" className="ticket-more" data-open={moreShown || undefined}>
-          <ModelPicker ref={modelSelect} models={models} disabled={chat.running} />
-          <span className="ticket-actions">
-            {compactStatus === 'done' ? (
-              <span className="meta" role="status">
-                {t('chat.header.compacted')}
-              </span>
-            ) : null}
-            <Button variant="quiet" onClick={() => void compact()} disabled={chat.running} busy={compactStatus === 'busy'}>
-              {compactStatus === 'busy' ? t('chat.header.compacting') : t('chat.header.compact')}
-            </Button>
-            {stage === 'build' ? (
-              <Button variant="secondary" size="sm" onClick={() => void chat.redesign()} disabled={chat.running}>
-                {t('chat.header.redesign')}
-              </Button>
-            ) : null}
-          </span>
-        </div>
-      </div>
       <div className="chat-switch">
         <div className="chat-tabs" role="tablist" aria-label={t('chat.view.label')}>
           {tabs.map((x) => (
@@ -196,22 +226,6 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
         <span className="chat-switch-status" role="status">
           {chat.running ? <Stamp tone="draft">{t('chat.view.running')}</Stamp> : null}
         </span>
-        <button
-          type="button"
-          className="chat-search-toggle"
-          aria-expanded={searchOpen || query !== ''}
-          aria-controls="chat-search-row"
-          onClick={() => {
-            const open = !(searchOpen || query !== '')
-            setSearchOpen(open)
-            if (open) {
-              setView('conversation')
-              requestAnimationFrame(() => searchInput.current?.focus())
-            } else setQuery('')
-          }}
-        >
-          {t('chat.search.toggle')}
-        </button>
       </div>
       <div ref={desk} className="chat-desk" data-view={view} data-resizing={resizing || undefined} style={{ ['--chat-w' as string]: `${width}%` }}>
         <section
@@ -224,13 +238,46 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
           onDragOver={onDragOver}
           onDragLeave={onDragLeave}
           onDrop={onDrop}
+          onContextMenu={onContextMenu}
+          onPointerDown={onPressStart}
+          onPointerMove={onPressMove}
+          onPointerUp={cancelPress}
+          onPointerCancel={cancelPress}
         >
-          <div id="chat-search-row" className="chat-search" data-open={searchOpen || query !== '' || undefined}>
-            <label className="sr-only" htmlFor="chat-search">
-              {t('chat.search')}
-            </label>
-            <input ref={searchInput} id="chat-search" className="input chat-search-input" type="search" placeholder={t('chat.search.placeholder')} value={query} onChange={(e) => setQuery(e.target.value)} />
+          <div className="chat-stage">
+            <StageIndex stage={stage} compact />
+            {stage === 'build' ? (
+              <Button variant="quiet" size="sm" onClick={() => void chat.redesign()} disabled={chat.running}>
+                {t('chat.header.redesign')}
+              </Button>
+            ) : null}
           </div>
+          {searchOpen ? (
+            <div className="chat-search" role="search">
+              <SearchIcon />
+              <label className="sr-only" htmlFor="chat-search">
+                {t('chat.search')}
+              </label>
+              <input
+                ref={searchInput}
+                id="chat-search"
+                className="chat-search-input"
+                type="search"
+                placeholder={t('chat.search.placeholder')}
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') {
+                    e.preventDefault()
+                    closeSearch()
+                  }
+                }}
+              />
+              <button type="button" className="icon-btn" aria-label={t('chat.search.close')} title={t('chat.search.close')} onClick={closeSearch}>
+                <Cross size={12} />
+              </button>
+            </div>
+          ) : null}
           {chat.loaded ? (
             <MessageList
               messages={chat.messages}
@@ -240,7 +287,7 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
               hasMore={chat.hasMore}
               loadingOlder={chat.loadingOlder}
               canAct={!chat.running}
-              query={query}
+              query={searchOpen ? query : ''}
               onLoadOlder={() => void chat.loadOlder()}
               onRegenerate={regenerate}
               onEdit={chat.edit}
@@ -266,18 +313,7 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
             </p>
           ) : null}
           {chat.problem ? <ProblemNotice problem={chat.problem} chat={chat} models={models} onPickModel={pickModel} onChooseBranch={onChooseBranch} onOpenHistorySettings={onOpenHistorySettings} /> : null}
-          <Composer
-            ref={composer}
-            running={chat.running}
-            uploads={uploads}
-            caps={models.caps}
-            models={models.list}
-            currentModel={models.current}
-            labelOf={models.labelOf}
-            onSwitchModel={(ref) => void models.setModel(ref)}
-            onSend={send}
-            onStop={() => void chat.stop()}
-          />
+          <Composer ref={composer} running={chat.running} uploads={uploads} models={models} modelRef={modelSelect} onSend={send} onStop={() => void chat.stop()} />
           {dragging ? (
             <div className="drop-overlay" aria-hidden="true">
               <span>{t('chat.drop')}</span>
@@ -302,7 +338,7 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
         <div id="chat-panel-pane" className="chat-pane" {...panel('pane')}>
           {hidden ? null : (
             <>
-              {stage === 'brief' ? <BriefSheet brief={chat.state?.brief ?? null} confirmed={chat.state?.briefConfirmed ?? false} stage={stage} /> : null}
+              {stage === 'brief' ? <BriefSheet brief={chat.state?.brief ?? null} confirmed={chat.state?.briefConfirmed ?? false} /> : null}
               {stage === 'proposals' ? (
                 <ProposalGallery
                   rounds={chat.rounds}
@@ -317,6 +353,7 @@ export function Chat({ chat, onChooseBranch, onOpenHistorySettings, hidden = fal
           )}
         </div>
       </div>
+      <ContextMenu at={menu} items={menuItems} label={t('chat.menu.label')} onClose={closeMenu} />
     </div>
   )
 }
@@ -424,9 +461,6 @@ function ProblemNotice({
           {problem.code === 'fork_depth' ? historyLink : null}
         </>
       )
-      break
-    case 'compaction_failed':
-      body = <p>{t('problem.compactionFailed')}</p>
       break
     case 'offline':
       body = <p>{t('problem.offline')}</p>

@@ -40,6 +40,8 @@
   --space-7: 48px;
   --space-8: 64px;
   --control-h: 32px; /* botones y campos chicos */
+  /* Cifras de 11 px en un círculo (etapas del chat): Geist las dibuja apenas altas; se bajan. */
+  --digit-nudge: 1px;
   --control-h-sm: 28px;
   --control-h-lg: 40px; /* campos de formulario */
   --header-h: 56px;

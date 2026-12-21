@@ -1,12 +1,10 @@
 import type { ReactNode } from 'react'
-import { useLocale, useT, type Locale } from '../i18n'
-import { Choice } from './Field'
-import { Check, RegMark } from './icons'
-import { useTheme, type ThemeChoice } from './theme'
+import { useT } from '../i18n'
+import { Check, Logo } from './icons'
 
 /**
- * Página de entrada (instalar, acceso, puesta en marcha): barra superior con la marca, tres
- * columnas (pasos · columna principal · notas) y pie con tema e idioma.
+ * Página de entrada (instalar, acceso, puesta en marcha): barra superior con el logo y tres
+ * columnas (pasos · columna principal · notas). Sin selector de tema ni idioma: siguen al navegador.
  */
 export function Sheet({ gutter, notes, masthead, children }: { gutter?: ReactNode; notes?: ReactNode; masthead?: ReactNode; children: ReactNode }) {
   const t = useT()
@@ -14,11 +12,8 @@ export function Sheet({ gutter, notes, masthead, children }: { gutter?: ReactNod
     <div className="sheet">
       <header className="masthead">
         <span className="wordmark">
-          <RegMark />
+          <Logo size={24} />
           {t('app.name')}
-        </span>
-        <span className="masthead-meta">
-          {t('app.console')} · {location.host}
         </span>
         <span className="slug-spacer" />
         {masthead}
@@ -30,47 +25,7 @@ export function Sheet({ gutter, notes, masthead, children }: { gutter?: ReactNod
         </main>
         <aside className="desk-notes">{notes}</aside>
       </div>
-      <Slug />
     </div>
-  )
-}
-
-export function Slug() {
-  const t = useT()
-  const [theme, setTheme] = useTheme()
-  const [locale, setLocale] = useLocale()
-  const today = new Date().toISOString().slice(0, 10)
-  return (
-    <footer className="slug">
-      <span>selfui 0.1</span>
-      <span>{today}</span>
-      <span className="slug-spacer" />
-      <Choice<ThemeChoice>
-        legend={t('slug.theme')}
-        legendHidden
-        name="theme"
-        size="sm"
-        value={theme}
-        onChange={setTheme}
-        options={[
-          { value: 'auto', label: t('slug.theme.auto') },
-          { value: 'light', label: t('slug.theme.light') },
-          { value: 'dark', label: t('slug.theme.dark') },
-        ]}
-      />
-      <Choice<Locale>
-        legend={t('slug.language')}
-        legendHidden
-        name="locale"
-        size="sm"
-        value={locale}
-        onChange={setLocale}
-        options={[
-          { value: 'es', label: 'ES' },
-          { value: 'en', label: 'EN' },
-        ]}
-      />
-    </footer>
   )
 }
 
@@ -115,12 +70,11 @@ export function ScreenHead({ kicker, title, lead }: { kicker: string; title: str
   )
 }
 
-/** Sección numerada dentro de una pantalla. */
-export function Section({ num, title, id, children }: { num: string; title: string; id?: string; children: ReactNode }) {
+/** Sección con título dentro de una pantalla. */
+export function Section({ title, id, children }: { title: string; id?: string; children: ReactNode }) {
   return (
     <section className="grid gap-4" aria-labelledby={id}>
       <div className="section-head">
-        <span className="num">{num}</span>
         <h2 id={id}>{title}</h2>
       </div>
       {children}

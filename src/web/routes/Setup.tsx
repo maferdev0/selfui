@@ -83,9 +83,7 @@ export function Setup({ onDone }: { onDone: () => void }) {
       gutter={<Steps current={['providers', 'site']} />}
       notes={
         <>
-          <p className="note">{t('setup.lead')}</p>
           {hasFake ? <p className="note">{t('setup.fake.note')}</p> : null}
-          <p className="note">{t('setup.model.hint')}</p>
         </>
       }
     >
@@ -97,11 +95,11 @@ export function Setup({ onDone }: { onDone: () => void }) {
           </Notice>
         ) : null}
 
-        <Section num="A" id="setup-providers" title={t('setup.providers')}>
+        <Section id="setup-providers" title={t('setup.providers')}>
           <ProviderTable providers={providers} fake={hasFake} onChanged={onKeysChanged} />
         </Section>
 
-        <Section num="B" id="setup-model" title={t('setup.model')}>
+        <Section id="setup-model" title={t('setup.model')}>
           <div className="max-w-[26rem]">
             <SelectField
               label={t('setup.model.label')}
@@ -124,9 +122,9 @@ export function Setup({ onDone }: { onDone: () => void }) {
           </div>
         </Section>
 
-        <Section num="C" id="setup-site" title={t('setup.site')}>
+        <Section id="setup-site" title={t('setup.site')}>
           <div className="grid max-w-[26rem] gap-5">
-            <TextField label={t('setup.siteName')} hint={t('setup.siteName.hint')} error={errors.siteName} value={siteName} onChange={(e) => setSiteName(e.target.value)} />
+            <TextField label={t('setup.siteName')} error={errors.siteName} value={siteName} onChange={(e) => setSiteName(e.target.value)} />
             <Choice<Locale>
               legend={t('setup.locale')}
               name="site-locale"

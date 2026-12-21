@@ -1,3 +1,4 @@
+import { useCopy } from '../ui/Toast'
 import { memo, useState, type ReactNode } from 'react'
 import ReactMarkdown, { type Components } from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -58,18 +59,12 @@ function RemoteImage({ src, alt, loadLabel }: { src: string; alt: string; loadLa
   )
 }
 
-function CodeBlock({ code, copyLabel, copiedLabel, children }: { code: string; copyLabel: string; copiedLabel: string; children: ReactNode }) {
-  const [copied, setCopied] = useState(false)
-  const copy = () => {
-    void navigator.clipboard?.writeText(code).then(() => {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    })
-  }
+function CodeBlock({ code, copyLabel, copiedLabel, failedLabel, children }: { code: string; copyLabel: string; copiedLabel: string; failedLabel: string; children: ReactNode }) {
+  const copy = useCopy({ ok: copiedLabel, failed: failedLabel })
   return (
     <div className="md-code">
-      <button type="button" className="md-copy" onClick={copy} aria-live="polite">
-        {copied ? copiedLabel : copyLabel}
+      <button type="button" className="md-copy" onClick={() => void copy(code)}>
+        {copyLabel}
       </button>
       <pre>{children}</pre>
     </div>
@@ -79,13 +74,15 @@ function CodeBlock({ code, copyLabel, copiedLabel, children }: { code: string; c
 export interface MarkdownProps {
   text: string
   copyLabel: string
+  /** Toast al copiar un bloque de código, y el de error si no se pudo. */
   copiedLabel: string
+  copyFailedLabel?: string
   /** Botón de las imágenes https, que no se cargan solas. */
   loadImageLabel: string
 }
 
 /** Markdown del chat: GFM, código resaltado con botón de copiar, enlaces a pestaña nueva sin referrer. */
-export const Markdown = memo(function Markdown({ text, copyLabel, copiedLabel, loadImageLabel }: MarkdownProps) {
+export const Markdown = memo(function Markdown({ text, copyLabel, copiedLabel, copyFailedLabel = copiedLabel, loadImageLabel }: MarkdownProps) {
   const components: Components = {
     a: ({ href, children }) => (
       <a href={href} target="_blank" rel="noopener noreferrer">
@@ -101,7 +98,7 @@ export const Markdown = memo(function Markdown({ text, copyLabel, copiedLabel, l
         <RemoteImage src={src} alt={alt ?? ''} loadLabel={loadImageLabel} />
       ),
     pre: ({ node, children }) => (
-      <CodeBlock code={textOf(node as HastNode | undefined)} copyLabel={copyLabel} copiedLabel={copiedLabel}>
+      <CodeBlock code={textOf(node as HastNode | undefined)} copyLabel={copyLabel} copiedLabel={copiedLabel} failedLabel={copyFailedLabel}>
         {children}
       </CodeBlock>
     ),

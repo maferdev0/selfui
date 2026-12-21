@@ -137,7 +137,6 @@ export function Content({ versions, running, onSaved, limits }: { versions: UseV
       ) : !collection ? (
         <div className="work-empty">
           <p className="lead">{view.draftId ? t('content.empty') : t('content.noDraft')}</p>
-          <p className="meta">{t('content.empty.hint')}</p>
         </div>
       ) : (
         <section className="grid gap-4" aria-labelledby="content-title">
@@ -266,7 +265,6 @@ export function Content({ versions, running, onSaved, limits }: { versions: UseV
         }
       >
         <p>{t('content.delete.lead', { id: removing?.id ?? '', collection: collection?.label || collection?.name || '' })}</p>
-        <p className="meta mt-3">{t('content.delete.undo')}</p>
       </Dialog>
     </WorkScreen>
   )
@@ -401,7 +399,6 @@ function EntryEditor({
         <Button variant="secondary" onClick={onCancel}>
           {t('versions.cancel')}
         </Button>
-        <span className="meta">{t('content.saveNote')}</span>
       </div>
     </form>
   )

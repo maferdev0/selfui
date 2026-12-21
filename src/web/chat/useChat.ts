@@ -22,7 +22,6 @@ export type ChatProblem =
   | { kind: 'turn'; message: string; code?: string; messageId: string | null }
   /** `retry`: lo que se puede volver a intentar tal cual (p. ej. tras archivar una rama). */
   | { kind: 'conflict'; code: string; retry?: { kind: 'proposal'; id: string } }
-  | { kind: 'compaction_failed' }
   | { kind: 'offline' }
   | { kind: 'reconnect_failed' }
   /** El brief quedó confirmado pero el turno que sigue no se abrió: falta «continuar». */
@@ -236,7 +235,6 @@ export interface UseChat {
   moreProposals: (note?: string) => Promise<boolean>
   discardProposal: (id: string) => Promise<boolean>
   redesign: () => Promise<boolean>
-  compact: () => Promise<boolean>
   loadOlder: () => Promise<void>
   attach: () => Promise<void>
   dismissProblem: () => void
@@ -543,7 +541,6 @@ export function useChat({ reconnectDelaysMs = RECONNECT_DELAYS_MS }: UseChatOpti
       if (!(e instanceof ApiError)) dispatch({ type: 'problem', problem: { kind: 'offline' } })
       else if (e.code === 'busy') dispatch({ type: 'problem', problem: { kind: 'busy' } })
       else if (e.code === 'no_model') dispatch({ type: 'problem', problem: { kind: 'no_model' } })
-      else if (e.code === 'compaction_failed') dispatch({ type: 'problem', problem: { kind: 'compaction_failed' } })
       else dispatch({ type: 'problem', problem: { kind: 'conflict', code: e.code ?? `HTTP ${e.status}` } })
       return false
     }
@@ -587,15 +584,6 @@ export function useChat({ reconnectDelaysMs = RECONNECT_DELAYS_MS }: UseChatOpti
     return ok
   }, [action, refreshProposals, refreshState])
 
-  const compact = useCallback(async () => {
-    let upto = 0
-    const ok = await action(async () => {
-      upto = (await api<{ uptoSeq: number }>('/api/chat/compact', { method: 'POST' })).uptoSeq
-    })
-    if (ok && upto > 0) dispatch({ type: 'compacted', uptoSeq: upto })
-    return ok
-  }, [action])
-
   const loadOlder = useCallback(async () => {
     const before = oldestSeq.current
     if (before === null) return
@@ -623,12 +611,11 @@ export function useChat({ reconnectDelaysMs = RECONNECT_DELAYS_MS }: UseChatOpti
       moreProposals,
       discardProposal,
       redesign,
-      compact,
       loadOlder,
       attach,
       dismissProblem,
       refreshState,
     }),
-    [m, send, stop, regenerate, edit, confirmBrief, continueBrief, useProposal, moreProposals, discardProposal, redesign, compact, loadOlder, attach, dismissProblem, refreshState],
+    [m, send, stop, regenerate, edit, confirmBrief, continueBrief, useProposal, moreProposals, discardProposal, redesign, loadOlder, attach, dismissProblem, refreshState],
   )
 }

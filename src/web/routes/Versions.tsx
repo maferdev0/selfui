@@ -202,13 +202,7 @@ export function Versions({
             />
           ) : (
             <div className="pane-sheet">
-              <p className="kicker">{t('nav.versions')}</p>
-              <p className="lead">{t('versions.hint')}</p>
-              <ul className="vlegend">
-                <li>{t('versions.legend.trunk')}</li>
-                <li>{t('versions.legend.bud')}</li>
-                <li>{t('versions.legend.keys')}</li>
-              </ul>
+              <p className="meta">{t('versions.noneSelected')}</p>
             </div>
           )}
         </div>

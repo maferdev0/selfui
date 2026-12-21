@@ -1,12 +1,13 @@
 import { Fragment, useCallback, useEffect, useState, type FormEvent } from 'react'
 import { api, ApiError, type Capabilities, type ModelEntry, type ModelList, type ProviderStatus, type SettingsView } from '../api'
 import { MODELS_CHANGED } from '../chat/ModelPicker'
-import { useT, type Locale } from '../i18n'
+import { useLocale, useT, type Locale } from '../i18n'
 import { Button } from '../ui/Button'
 import { Choice, TextField } from '../ui/Field'
 import { Notice } from '../ui/Notice'
 import { Section } from '../ui/Sheet'
 import { Stamp } from '../ui/Stamp'
+import { useTheme, type ThemeChoice } from '../ui/theme'
 import { WorkIndex, WorkScreen } from '../ui/Work'
 import { ProviderTable } from './Setup'
 
@@ -77,16 +78,16 @@ export function Settings({ focus, onSaved }: { focus: string | null; onSaved: ()
   return (
     <WorkScreen
       title={t('nav.settings')}
-      meta={t('settings.meta')}
       index={
         <WorkIndex
           label={t('settings.sections')}
           items={[
-            { key: 'settings-site', title: t('setup.site'), meta: 'A' },
-            { key: 'settings-providers', title: t('setup.providers'), meta: 'B' },
-            { key: 'settings-models', title: t('settings.models'), meta: 'C' },
-            { key: HISTORY_SECTION, title: t('settings.history'), meta: 'D' },
-            { key: 'settings-account', title: t('settings.account'), meta: 'E' },
+            { key: 'settings-appearance', title: t('settings.appearance') },
+            { key: 'settings-site', title: t('setup.site') },
+            { key: 'settings-providers', title: t('setup.providers') },
+            { key: 'settings-models', title: t('settings.models') },
+            { key: HISTORY_SECTION, title: t('settings.history') },
+            { key: 'settings-account', title: t('settings.account') },
           ]}
           current={section}
           onSelect={(id) => {
@@ -107,8 +108,9 @@ export function Settings({ focus, onSaved }: { focus: string | null; onSaved: ()
         </p>
       ) : (
         <div className="grid gap-10">
+          <AppearanceSection />
           <SiteSection settings={settings} patch={patch} />
-          <Section num="B" id="settings-providers" title={t('setup.providers')}>
+          <Section id="settings-providers" title={t('setup.providers')}>
             <Providers />
           </Section>
           <ModelsSection settings={settings} patch={patch} />
@@ -117,6 +119,40 @@ export function Settings({ focus, onSaved }: { focus: string | null; onSaved: ()
         </div>
       )}
     </WorkScreen>
+  )
+}
+
+/** Tema e idioma de la interfaz: valen para este navegador y se aplican al instante. */
+export function AppearanceSection() {
+  const t = useT()
+  const [theme, setTheme] = useTheme()
+  const [locale, setLocale] = useLocale()
+  return (
+    <Section id="settings-appearance" title={t('settings.appearance')}>
+      <div className="grid max-w-[26rem] gap-5">
+        <Choice<ThemeChoice>
+          legend={t('settings.theme')}
+          name="theme"
+          value={theme}
+          onChange={setTheme}
+          options={[
+            { value: 'auto', label: t('settings.theme.auto') },
+            { value: 'light', label: t('settings.theme.light') },
+            { value: 'dark', label: t('settings.theme.dark') },
+          ]}
+        />
+        <Choice<Locale>
+          legend={t('settings.language')}
+          name="locale"
+          value={locale}
+          onChange={setLocale}
+          options={[
+            { value: 'es', label: t('locale.es') },
+            { value: 'en', label: t('locale.en') },
+          ]}
+        />
+      </div>
+    </Section>
   )
 }
 
@@ -145,9 +181,9 @@ function SiteSection({ settings, patch }: { settings: SettingsView; patch: Patch
     }
   }
   return (
-    <Section num="A" id="settings-site" title={t('setup.site')}>
+    <Section id="settings-site" title={t('setup.site')}>
       <form className="grid max-w-[26rem] gap-5" onSubmit={save} noValidate>
-        <TextField label={t('setup.siteName')} hint={t('setup.siteName.hint')} error={error} value={siteName} onChange={(e) => setSiteName(e.target.value)} />
+        <TextField label={t('setup.siteName')} error={error} value={siteName} onChange={(e) => setSiteName(e.target.value)} />
         <Choice<Locale>
           legend={t('settings.siteLocale')}
           name="settings-locale"
@@ -241,18 +277,7 @@ function ModelsSection({ settings, patch }: { settings: SettingsView; patch: Pat
   }
 
   return (
-    <Section num="C" id="settings-models" title={t('settings.models')}>
-      <p className="lead max-w-[40rem]">{t('settings.models.lead')}</p>
-      <label className="ticket-toggle">
-        <input
-          type="checkbox"
-          checked={settings.webSearch}
-          onChange={(e) => {
-            void patch({ webSearch: e.target.checked }).then(changed, (err: unknown) => setError(t('settings.error.save', { code: errorCode(err) })))
-          }}
-        />
-        {t('model.webSearch')}
-      </label>
+    <Section id="settings-models" title={t('settings.models')}>
       {error ? (
         <Notice tone="error" mark="Error">
           {error}
@@ -439,7 +464,7 @@ function HistorySection({ settings, patch }: { settings: SettingsView; patch: Pa
 
   return (
     <div id={HISTORY_SECTION} className="scroll-target">
-      <Section num="D" id={`${HISTORY_SECTION}-title`} title={t('settings.history')}>
+      <Section id={`${HISTORY_SECTION}-title`} title={t('settings.history')}>
         <form className="grid max-w-[26rem] gap-5" onSubmit={save} noValidate>
           {form ? (
             <Notice tone="error" mark="Error">
@@ -458,7 +483,6 @@ function HistorySection({ settings, patch }: { settings: SettingsView; patch: Pa
               onChange={(e) => setValues({ ...values, [key]: e.target.value })}
             />
           ))}
-          <p className="meta">{t('settings.history.note')}</p>
           <div className="flex items-center gap-4">
             <Button type="submit" variant="secondary" busy={busy}>
               {t('settings.save')}
@@ -508,7 +532,7 @@ function AccountSection() {
   }
 
   return (
-    <Section num="E" id="settings-account" title={t('settings.account')}>
+    <Section id="settings-account" title={t('settings.account')}>
       <form className="grid max-w-[26rem] gap-5" onSubmit={save} noValidate>
         {errors.form ? (
           <Notice tone="error" mark="Error">
@@ -519,7 +543,6 @@ function AccountSection() {
         <TextField label={t('settings.password.current')} type="password" autoComplete="current-password" error={errors.current} value={current} onChange={(e) => setCurrent(e.target.value)} />
         <TextField label={t('settings.password.next')} type="password" autoComplete="new-password" hint={t('install.password.hint')} error={errors.next} value={next} onChange={(e) => setNext(e.target.value)} />
         <TextField label={t('settings.password.repeat')} type="password" autoComplete="new-password" error={errors.repeat} value={repeat} onChange={(e) => setRepeat(e.target.value)} />
-        <p className="meta">{t('settings.password.note')}</p>
         <div>
           <Button type="submit" variant="secondary" busy={busy}>
             {t('settings.password.submit')}

@@ -112,7 +112,6 @@ export function Files({ versions }: { versions: UseVersions }) {
       ) : (
         <div className="work-empty">
           <p className="lead">{t('files.pick')}</p>
-          <p className="meta">{t('files.readOnly')}</p>
         </div>
       )}
     </WorkScreen>

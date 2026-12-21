@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
 import { useT } from '../i18n'
 import { Button } from '../ui/Button'
+import { Check } from '../ui/icons'
 import { Stamp } from '../ui/Stamp'
 import type { Brief, Stage } from './types'
 
@@ -57,7 +58,6 @@ export function BriefCard({ brief, busy, onConfirm, onCorrect }: { brief: Brief;
         <Stamp tone="draft">{t('brief.sheet.pending')}</Stamp>
       </div>
       <BriefFields brief={brief} />
-      <p className="brief-lead">{t('brief.lead')}</p>
       <div className="flex flex-wrap gap-3">
         <Button onClick={onConfirm} busy={busy}>
           {t('brief.ok')}
@@ -70,26 +70,26 @@ export function BriefCard({ brief, busy, onConfirm, onCorrect }: { brief: Brief;
   )
 }
 
-/** Panel derecho en la etapa del brief: la ficha que se va llenando y las tres etapas. */
-export function BriefSheet({ brief, confirmed, stage }: { brief: Brief | null; confirmed: boolean; stage: Stage }) {
+/** Panel derecho en la etapa del brief: la ficha que se va llenando y si ya está confirmada. */
+export function BriefSheet({ brief, confirmed }: { brief: Brief | null; confirmed: boolean }) {
   const t = useT()
   return (
     <div className="pane-sheet">
-      <p className="kicker">01 — {t('brief.kicker')}</p>
-      <h2 className="pane-title">{t('brief.sheet.title')}</h2>
-      <p className="lead">{t('brief.sheet.lead')}</p>
-      <div className="flex items-center gap-3">
+      <div className="pane-sheet-title">
+        <h2 className="pane-title">{t('brief.sheet.title')}</h2>
         {brief ? <Stamp tone={confirmed ? 'ok' : 'draft'}>{confirmed ? t('brief.sheet.confirmed') : t('brief.sheet.pending')}</Stamp> : null}
       </div>
       <BriefFields brief={brief} />
-      <StageIndex stage={stage} />
     </div>
   )
 }
 
 const STAGES: Stage[] = ['brief', 'proposals', 'build']
 
-/** Índice de etapas: hechas, en curso y por venir (como el de la instalación). */
+/**
+ * Índice de etapas: hechas (con tilde), en curso (llena) y por venir. El estado va en texto para el
+ * lector (`aria-current` y el rótulo); el número o la tilde en el círculo es decorativo.
+ */
 export function StageIndex({ stage, compact = false }: { stage: Stage; compact?: boolean }) {
   const t = useT()
   const current = STAGES.indexOf(stage)
@@ -97,8 +97,11 @@ export function StageIndex({ stage, compact = false }: { stage: Stage; compact?:
     <ol className={compact ? 'stage-index stage-index-compact' : 'stage-index'} aria-label={t('chat.stage.label')}>
       {STAGES.map((s, i) => (
         <li key={s} data-state={i === current ? 'current' : i < current ? 'done' : 'todo'} aria-current={i === current ? 'step' : undefined}>
-          <span className="n">{String(i + 1).padStart(2, '0')}</span>
+          <span className="n" aria-hidden="true">
+            {i < current ? <Check size={10} /> : i + 1}
+          </span>
           <span>{t(`chat.stage.${s}`)}</span>
+          {i < current ? <span className="sr-only"> ({t('steps.done')})</span> : null}
         </li>
       ))}
     </ol>

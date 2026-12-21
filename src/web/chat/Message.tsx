@@ -2,6 +2,7 @@ import { memo, useEffect, useState, type KeyboardEvent } from 'react'
 import { useT } from '../i18n'
 import { Button } from '../ui/Button'
 import { Stamp } from '../ui/Stamp'
+import { useCopy } from '../ui/Toast'
 import { Markdown } from './Markdown'
 import { ToolCall } from './ToolCall'
 import type { AttachmentKind, Message as ChatMessage, VNode } from './types'
@@ -113,6 +114,7 @@ export interface MessageProps {
  */
 export const Message = memo(function Message({ message, live, node, canAct, onRegenerate, onEdit }: MessageProps) {
   const t = useT()
+  const copy = useCopy({ ok: t('toast.copied'), failed: t('toast.copyFailed') })
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
   const [open, setOpen] = useState(false)
@@ -187,7 +189,7 @@ export const Message = memo(function Message({ message, live, node, canAct, onRe
           message.parts.map((p, i) => {
             switch (p.type) {
               case 'text':
-                return p.text ? <Markdown key={i} text={p.text} copyLabel={t('chat.copy')} copiedLabel={t('chat.copied')} loadImageLabel={t('chat.loadImage')} /> : null
+                return p.text ? <Markdown key={i} text={p.text} copyLabel={t('chat.copy')} copiedLabel={t('toast.copied')} copyFailedLabel={t('toast.copyFailed')} loadImageLabel={t('chat.loadImage')} /> : null
               case 'reasoning':
                 return p.text ? (
                   <details key={i} className="msg-reasoning">
@@ -225,7 +227,7 @@ export const Message = memo(function Message({ message, live, node, canAct, onRe
             </Button>
           ) : null}
           {!live && text !== '' && !editing ? (
-            <Button variant="quiet" onClick={() => void navigator.clipboard?.writeText(text)}>
+            <Button variant="quiet" onClick={() => void copy(text)}>
               {t('chat.action.copy')}
             </Button>
           ) : null}

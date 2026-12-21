@@ -18,7 +18,8 @@ export function applyStoredTheme(): void {
   apply(read())
 }
 
-function apply(choice: ThemeChoice): void {
+/** Aplica un tema sin guardarlo (antes de entrar se sigue al sistema: `auto`). */
+export function apply(choice: ThemeChoice): void {
   const root = document.documentElement
   if (choice === 'auto') delete root.dataset.theme
   else root.dataset.theme = choice

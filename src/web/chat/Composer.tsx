@@ -1,8 +1,9 @@
-import { forwardRef, useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ClipboardEvent, type FormEvent, type KeyboardEvent, type Ref } from 'react'
 import type { Capabilities, ModelEntry } from '../api'
 import { useT } from '../i18n'
 import { Button } from '../ui/Button'
-import { Cross } from '../ui/icons'
+import { Cross, FileIcon, PaperclipIcon, SendIcon } from '../ui/icons'
+import { ModelPicker, type Models } from './ModelPicker'
 import { formatBytes, kindOfMime, rememberAttachment } from './Message'
 import type { AttachmentKind } from './types'
 
@@ -23,6 +24,13 @@ export interface Upload {
   id?: string
   kind?: AttachmentKind
   xhr?: XMLHttpRequest
+  /** Miniatura local (`blob:`) de una imagen; se revoca al quitarla, al enviar o al desmontar. */
+  preview?: string
+}
+
+const previewOf = (file: File) => (file.type?.startsWith('image/') && typeof URL.createObjectURL === 'function' ? URL.createObjectURL(file) : undefined)
+const revoke = (u: Upload) => {
+  if (u.preview) URL.revokeObjectURL(u.preview)
 }
 
 /**
@@ -32,6 +40,10 @@ export interface Upload {
 export function useUploads(untitled: string) {
   const [uploads, setUploads] = useState<Upload[]>([])
   const seq = useRef(0)
+  const latest = useRef<Upload[]>([])
+  latest.current = uploads
+  // Al desmontar, ninguna miniatura queda viva.
+  useEffect(() => () => latest.current.forEach(revoke), [])
 
   const patch = useCallback((key: string, p: Partial<Upload>) => setUploads((list) => list.map((u) => (u.key === key ? { ...u, ...p } : u))), [])
 
@@ -40,12 +52,13 @@ export function useUploads(untitled: string) {
       for (const file of files) {
         const key = `u${++seq.current}`
         const name = file.name || untitled
+        const preview = previewOf(file)
         if (file.size > MAX_UPLOAD_BYTES) {
-          setUploads((list) => [...list, { key, filename: name, size: file.size, progress: 0, status: 'failed', error: 'tooLarge' }])
+          setUploads((list) => [...list, { key, filename: name, size: file.size, progress: 0, status: 'failed', error: 'tooLarge', preview }])
           continue
         }
         const xhr = new XMLHttpRequest()
-        setUploads((list) => [...list, { key, filename: name, size: file.size, progress: 0, status: 'uploading', xhr }])
+        setUploads((list) => [...list, { key, filename: name, size: file.size, progress: 0, status: 'uploading', xhr, preview }])
         xhr.upload.onprogress = (e) => {
           if (e.lengthComputable) patch(key, { progress: Math.round((e.loaded / e.total) * 100) })
         }
@@ -71,13 +84,16 @@ export function useUploads(untitled: string) {
   )
 
   const remove = useCallback((key: string) => {
-    setUploads((list) => {
-      list.find((u) => u.key === key)?.xhr?.abort()
-      return list.filter((u) => u.key !== key)
-    })
+    const u = latest.current.find((x) => x.key === key)
+    u?.xhr?.abort()
+    if (u) revoke(u)
+    setUploads((list) => list.filter((x) => x.key !== key))
   }, [])
 
-  const clear = useCallback(() => setUploads([]), [])
+  const clear = useCallback(() => {
+    latest.current.forEach(revoke)
+    setUploads([])
+  }, [])
   return { uploads, add, remove, clear }
 }
 export type Uploads = ReturnType<typeof useUploads>
@@ -103,21 +119,23 @@ export interface ComposerHandle {
 export interface ComposerProps {
   running: boolean
   uploads: Uploads
-  caps: Capabilities | null
-  models: ModelEntry[] | null
-  currentModel: string | null
-  labelOf: (ref: string) => string
-  onSwitchModel: (ref: string) => void
+  models: Models
+  /** El desplegable del modelo (el aviso «sin modelo» lo enfoca). */
+  modelRef?: Ref<HTMLSelectElement>
   onSend: (text: string, attachmentIds: string[]) => Promise<boolean>
   onStop: () => void
 }
 
 /**
- * Compositor: texto que crece, adjuntos (botón, pegar, soltar en la columna), enviar o detener.
- * Enter envía, Shift+Enter salta de línea y una composición de IME en curso no envía.
+ * Compositor, como en cualquier chat: una caja con los adjuntos arriba (miniatura de las imágenes,
+ * nombre y tamaño de lo demás, progreso, error y ×), el texto que crece y, abajo, adjuntar, el
+ * modelo y el esfuerzo, y enviar o detener. Enter envía, Shift+Enter salta de línea y una
+ * composición de IME en curso no envía.
  */
 export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Composer(props, ref) {
-  const { running, uploads, caps, models, currentModel, labelOf, onSwitchModel, onSend, onStop } = props
+  const { running, uploads, models, modelRef, onSend, onStop } = props
+  const caps: Capabilities | null = models.caps
+  const modelList: ModelEntry[] | null = models.list
   const t = useT()
   const [text, setText] = useState('')
   const [sending, setSending] = useState(false)
@@ -149,7 +167,7 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
   const inFlight = list.some((u) => u.status === 'uploading')
   const ready = list.filter((u) => u.status === 'ready' && u.id)
   const unsupported = useMemo(() => unsupportedKinds(list, caps), [list, caps])
-  const suggestions = useMemo(() => modelsReading(unsupported, models, currentModel), [unsupported, models, currentModel])
+  const suggestions = useMemo(() => modelsReading(unsupported, modelList, models.current), [unsupported, modelList, models.current])
   const empty = text.trim() === '' && ready.length === 0
   const blocked = inFlight || unsupported.length > 0 || empty || sending
   const kindList = unsupported.map((k) => t(`kind.${k}`)).join(', ')
@@ -181,30 +199,17 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
     uploads.add(files)
   }
 
+  const statusText = (u: Upload) =>
+    u.status === 'uploading'
+      ? t('composer.uploading', { pct: u.progress })
+      : u.status === 'ready'
+        ? `${t('composer.ready')} · ${u.kind ? t(`kind.${u.kind}`) : ''} · ${formatBytes(u.size)}`
+        : u.error === 'tooLarge'
+          ? t('composer.tooLarge')
+          : t('composer.failed')
+
   return (
     <form className="composer" onSubmit={(e) => void submit(e)}>
-      {list.length > 0 ? (
-        <ul className="chips" aria-label={t('composer.attachments')}>
-          {list.map((u) => (
-            <li key={u.key} className="chip" data-status={u.status} data-unsupported={(u.kind && (unsupported as string[]).includes(u.kind)) || undefined}>
-              <span className="chip-name">{u.filename}</span>
-              <span className="chip-meta">
-                {u.status === 'uploading'
-                  ? t('composer.uploading', { pct: u.progress })
-                  : u.status === 'ready'
-                    ? `${t('composer.ready')} · ${u.kind ? t(`kind.${u.kind}`) : ''} · ${formatBytes(u.size)}`
-                    : u.error === 'tooLarge'
-                      ? t('composer.tooLarge')
-                      : t('composer.failed')}
-              </span>
-              {u.status === 'uploading' ? <span className="chip-bar" style={{ width: `${u.progress}%` }} aria-hidden="true" /> : null}
-              <button type="button" className="chip-remove" aria-label={t('composer.remove', { name: u.filename })} onClick={() => uploads.remove(u.key)}>
-                <Cross size={10} />
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
       {unsupported.length > 0 ? (
         <div className="notice composer-warning" data-tone="error" role="alert">
           <span className="notice-mark">{t('problem.mark')}</span>
@@ -214,8 +219,8 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
               <p className="flex flex-wrap items-center gap-3">
                 <span className="meta">{t('composer.suggested')}</span>
                 {suggestions.map((m) => (
-                  <Button key={m.ref} size="sm" variant="secondary" onClick={() => onSwitchModel(m.ref)}>
-                    {t('composer.useModel', { model: labelOf(m.ref) })}
+                  <Button key={m.ref} size="sm" variant="secondary" onClick={() => void models.setModel(m.ref)}>
+                    {t('composer.useModel', { model: models.labelOf(m.ref) })}
                   </Button>
                 ))}
               </p>
@@ -225,10 +230,53 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
           </div>
         </div>
       ) : null}
+      {models.error ? (
+        <p className="composer-error" role="alert">
+          {t('model.error')}
+        </p>
+      ) : null}
       <label className="sr-only" htmlFor="composer-text">
         {t('composer.label')}
       </label>
       <div className="composer-box">
+        {list.length > 0 ? (
+          <ul className="chips" aria-label={t('composer.attachments')}>
+            {list.map((u) => {
+              const bad = u.status === 'failed' || (u.kind !== undefined && (unsupported as string[]).includes(u.kind))
+              return (
+                <li key={u.key} className="chip" data-kind={u.preview ? 'image' : 'file'} data-status={u.status} data-unsupported={bad && u.status !== 'failed' ? true : undefined}>
+                  {u.preview ? (
+                    <>
+                      <img className="chip-thumb" src={u.preview} alt="" />
+                      <span className="sr-only">
+                        {u.filename} · {statusText(u)}
+                      </span>
+                      {u.status !== 'ready' || bad ? (
+                        <span className="chip-overlay" aria-hidden="true">
+                          {u.status === 'uploading' ? `${u.progress}%` : u.status === 'failed' ? (u.error === 'tooLarge' ? t('composer.tooLarge') : t('composer.failed')) : t(`kind.${u.kind!}`)}
+                        </span>
+                      ) : null}
+                    </>
+                  ) : (
+                    <>
+                      <span className="chip-icon">
+                        <FileIcon />
+                      </span>
+                      <span className="chip-text">
+                        <span className="chip-name">{u.filename}</span>
+                        <span className="chip-meta">{statusText(u)}</span>
+                      </span>
+                    </>
+                  )}
+                  {u.status === 'uploading' ? <span className="chip-bar" style={{ width: `${u.progress}%` }} aria-hidden="true" /> : null}
+                  <button type="button" className="chip-remove" aria-label={t('composer.remove', { name: u.filename })} onClick={() => uploads.remove(u.key)}>
+                    <Cross size={10} />
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+        ) : null}
         <textarea
           id="composer-text"
           ref={area}
@@ -247,28 +295,26 @@ export const Composer = forwardRef<ComposerHandle, ComposerProps>(function Compo
             type="file"
             multiple
             className="sr-only"
-            aria-label={t('composer.attach')}
+            tabIndex={-1}
+            aria-hidden="true"
             onChange={(e) => {
               uploads.add([...(e.target.files ?? [])])
               e.target.value = ''
             }}
           />
-          <Button variant="secondary" size="sm" onClick={() => fileInput.current?.click()}>
-            {t('composer.attach.short')}
-          </Button>
-          <span className="composer-hint" aria-hidden="true">
-            {inFlight ? t('composer.waitUploads') : t('composer.hint')}
-          </span>
+          <button type="button" className="icon-btn composer-attach" aria-label={t('composer.attach')} title={t('composer.attach')} onClick={() => fileInput.current?.click()}>
+            <PaperclipIcon />
+          </button>
+          <ModelPicker ref={modelRef} models={models} disabled={running} />
           <span className="slug-spacer" />
           {running ? (
-            <Button variant="secondary" onClick={onStop}>
+            <button type="button" className="composer-send" data-action="stop" aria-label={t('composer.stop')} title={t('composer.stop')} onClick={onStop}>
               <span className="stop-square" aria-hidden="true" />
-              {t('composer.stop')}
-            </Button>
+            </button>
           ) : (
-            <Button type="submit" disabled={blocked}>
-              {t('composer.send')}
-            </Button>
+            <button type="submit" className="composer-send" aria-label={t('composer.send')} title={t('composer.send')} disabled={blocked}>
+              <SendIcon />
+            </button>
           )}
         </div>
       </div>

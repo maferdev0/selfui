@@ -1,9 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { api, type SettingsView } from '../api'
 import { useT } from '../i18n'
-import { Button } from '../ui/Button'
-import { RegMark } from '../ui/icons'
-import { Slug } from '../ui/Sheet'
+import { ChatIcon, ContentIcon, FilesIcon, GearIcon, InboxIcon, Logo, MenuIcon, VersionsIcon } from '../ui/icons'
+import { Sidebar } from '../ui/Sidebar'
 import { HeaderActions } from '../chat/HeaderActions'
 import { useChat } from '../chat/useChat'
 import { BranchLimitDialog, PublishDialog } from '../versions/dialogs'
@@ -19,6 +18,14 @@ const Settings = lazy(() => import('./Settings').then((m) => ({ default: m.Setti
 
 export type Screen = 'chat' | 'versions' | 'content' | 'submissions' | 'files' | 'settings'
 const SCREENS: Screen[] = ['chat', 'versions', 'content', 'submissions', 'files', 'settings']
+/** Las secciones de la barra lateral; Ajustes va aparte, en el engranaje del pie. */
+const NAV: { screen: Exclude<Screen, 'settings'>; icon: ReactNode }[] = [
+  { screen: 'chat', icon: <ChatIcon /> },
+  { screen: 'versions', icon: <VersionsIcon /> },
+  { screen: 'content', icon: <ContentIcon /> },
+  { screen: 'submissions', icon: <InboxIcon /> },
+  { screen: 'files', icon: <FilesIcon /> },
+]
 const PATHS: Record<Screen, string> = { chat: '/', versions: '/versions', content: '/content', submissions: '/submissions', files: '/files', settings: '/settings' }
 const screenOf = (path: string): Screen => SCREENS.find((s) => s !== 'chat' && PATHS[s] === path) ?? 'chat'
 /** Destino dentro de la pantalla (`#…`): p. ej. el historial de los ajustes. */
@@ -67,7 +74,6 @@ function DraftErrors({ versions, screen, onChat, onVersions }: { versions: UseVe
         <p>{t('draft.errors.summary', { id: shortId(draft.id), n: errors.length || '…' })}</p>
         {errors[0] ? <p className="draft-errors-first">{errors[0]}</p> : null}
         <p className="draft-errors-links">
-          {t('draft.errors.fix')}{' '}
           {screen !== 'chat' ? (
             <>
               <a href="/" onClick={(e) => (e.preventDefault(), onChat())}>
@@ -86,9 +92,10 @@ function DraftErrors({ versions, screen, onChat, onVersions }: { versions: UseVe
 }
 
 /**
- * La consola una vez adentro: cabecera con las secciones y deshacer/rehacer/publicar, la pantalla
- * elegida y el pie. La conversación y el árbol viven acá, así un turno sigue al pasar
- * de una pantalla a otra y las dos ven el mismo borrador.
+ * La consola una vez adentro: barra lateral con las secciones (cajón en un teléfono), una barra
+ * arriba con deshacer/rehacer/borrador/publicar, la pantalla elegida y un pie con el engranaje de
+ * Ajustes. La conversación y el árbol viven acá, así un turno sigue al pasar de una pantalla a otra
+ * y las dos ven el mismo borrador; ningún cambio de diseño los desmonta.
  */
 export function Console({ settings, onLogout, onSettingsChanged }: { settings: SettingsView; onLogout: () => void; onSettingsChanged: () => void }) {
   const t = useT()
@@ -102,19 +109,10 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
   const openHistorySettings = useCallback(() => go('settings', HISTORY_ANCHOR), [go])
   // Versión a mostrar abierta al entrar a Versiones (desde el aviso de errores del borrador).
   const [versionsSelect, setVersionsSelect] = useState<string | null>(null)
-  // En un teléfono las secciones van en un menú que se abre con un botón (en ancho, siempre a la vista).
-  const [menuOpen, setMenuOpen] = useState(false)
-  useEffect(() => setMenuOpen(false), [screen])
-  useEffect(() => {
-    if (!menuOpen) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setMenuOpen(false)
-      document.getElementById('console-menu-toggle')?.focus()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [menuOpen])
+  // En un teléfono la barra lateral es un cajón que abre el botón de menú.
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  useEffect(() => setDrawerOpen(false), [screen])
+  const closeDrawer = useCallback(() => setDrawerOpen(false), [])
 
   const logout = async () => {
     await api('/api/auth/logout', { method: 'POST' }).catch(() => {})
@@ -152,45 +150,40 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
   const link = (s: Screen) => (e: MouseEvent<HTMLAnchorElement>) => {
     if (e.metaKey || e.ctrlKey || e.shiftKey || e.button !== 0) return
     e.preventDefault()
-    setMenuOpen(false)
+    setDrawerOpen(false)
     setVersionsSelect(null)
     go(s)
   }
   const publishNode = publishId ? (versions.byId.get(publishId) ?? null) : null
 
+  const siteName = settings.siteName || t('chat.title')
   return (
     <div className="console-shell">
-      <div className="console-top">
-        <header className="masthead console-masthead" data-menu={menuOpen ? 'open' : undefined}>
-          <span className="wordmark">
-            <RegMark />
-            <span className="wordmark-text">{t('app.name')}</span>
-          </span>
-          <span className="masthead-meta">
-            {t('app.console')} · {location.host}
-          </span>
+      <Sidebar
+        siteName={siteName}
+        items={NAV.map(({ screen: s, icon }) => ({ key: s, href: PATHS[s], label: t(`nav.${s}`), icon, current: screen === s, onClick: link(s) }))}
+        onSignOut={() => void logout()}
+        drawerOpen={drawerOpen}
+        onCloseDrawer={closeDrawer}
+        menuButtonId="console-menu-toggle"
+      />
+      <div className="console-main">
+        <header className="console-top">
           <button
             type="button"
             id="console-menu-toggle"
-            className="console-menu-toggle"
-            aria-expanded={menuOpen}
-            aria-controls="console-nav"
-            onClick={() => setMenuOpen((o) => !o)}
+            className="icon-btn console-menu-toggle"
+            aria-label={t('nav.open')}
+            aria-expanded={drawerOpen}
+            aria-controls="console-sidebar"
+            onClick={() => setDrawerOpen(true)}
           >
-            <span className="sr-only">{t('nav.label')}: </span>
-            {t(`nav.${screen}`)}
-            <span className="console-menu-caret" aria-hidden="true">
-              {menuOpen ? '▴' : '▾'}
-            </span>
+            <MenuIcon />
           </button>
-          <nav id="console-nav" className="console-nav" aria-label={t('nav.label')}>
-            {SCREENS.map((s) => (
-              <a key={s} href={PATHS[s]} aria-current={screen === s ? 'page' : undefined} onClick={link(s)}>
-                {t(`nav.${s}`)}
-              </a>
-            ))}
-          </nav>
-          <h1 className="chat-site">{settings.siteName || t('chat.title')}</h1>
+          <div className="console-top-brand">
+            <Logo size={20} />
+            <h1 className="console-top-site">{siteName}</h1>
+          </div>
           <span className="slug-spacer" />
           <HeaderActions
             versions={versions}
@@ -203,9 +196,6 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
             treeHref={screen === 'chat' ? PATHS.versions : null}
             onOpenTree={link('versions')}
           />
-          <Button variant="quiet" onClick={() => void logout()}>
-            {t('chat.logout')}
-          </Button>
         </header>
         {versions.error && !publishId ? (
           <div className="notice console-notice" data-tone="error" role="alert">
@@ -225,7 +215,7 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
             go('versions')
           }}
         />
-      </div>
+        <div className="console-screen">
       {/* El chat queda montado (oculto) en las otras pantallas: no se pierde lo que se estaba escribiendo. */}
       <Chat chat={chat} onChooseBranch={() => setBranchDialog(true)} onOpenHistorySettings={openHistorySettings} hidden={screen !== 'chat'} />
       {screen !== 'chat' ? (
@@ -278,7 +268,14 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
           )}
         </Suspense>
       ) : null}
-      <Slug />
+        </div>
+        <footer className="console-foot">
+          <span className="slug-spacer" />
+          <a href={PATHS.settings} className="icon-btn console-gear" aria-label={t('nav.settings')} title={t('nav.settings')} aria-current={screen === 'settings' ? 'page' : undefined} onClick={link('settings')}>
+            <GearIcon size={18} />
+          </a>
+        </footer>
+      </div>
       <PublishDialog
         node={publishNode}
         published={versions.published}

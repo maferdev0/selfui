@@ -137,7 +137,6 @@ export function Submissions() {
       ) : !current ? (
         <div className="work-empty">
           <p className="lead">{t('submissions.empty')}</p>
-          <p className="meta">{t('submissions.empty.hint')}</p>
         </div>
       ) : (
         <section className="grid gap-4" aria-labelledby="submissions-title">
@@ -149,7 +148,6 @@ export function Submissions() {
               </h2>
             </div>
           </div>
-          <p className="meta">{t('submissions.untrusted')}</p>
           <div className="table-scroll">
             <table className="table ledger ledger-stack" role="table">
               <thead role="rowgroup">
@@ -236,7 +234,6 @@ export function Submissions() {
         }
       >
         <p>{t('submissions.delete.lead', { date: removing ? new Date(removing.createdAt).toLocaleString(locale) : '' })}</p>
-        <p className="meta mt-3">{t('submissions.delete.permanent')}</p>
       </Dialog>
     </WorkScreen>
   )

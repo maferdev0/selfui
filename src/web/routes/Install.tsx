@@ -43,15 +43,9 @@ export function Install({ onDone }: { onDone: () => void }) {
   return (
     <Sheet
       gutter={<Steps current={['access']} />}
-      notes={
-        <>
-          <p className="note">{t('install.note.token')}</p>
-          <p className="note">{t('install.note.single')}</p>
-        </>
-      }
     >
       <form className="grid max-w-[30rem] gap-7" onSubmit={submit} noValidate>
-        <ScreenHead kicker={`01 / 03 — ${t('install.kicker')}`} title={t('install.title')} lead={t('install.lead')} />
+        <ScreenHead kicker={`01 / 03 — ${t('install.kicker')}`} title={t('install.title')} />
         {errors.form ? (
           <Notice tone="error" mark="Error">
             {errors.form}
@@ -60,7 +54,6 @@ export function Install({ onDone }: { onDone: () => void }) {
         <div className="grid gap-5">
           <TextField
             label={t('install.token')}
-            hint={t('install.token.hint')}
             error={errors.token}
             mono
             autoComplete="off"

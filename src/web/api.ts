@@ -79,7 +79,6 @@ export interface SettingsView {
   siteName: string
   locale: 'es' | 'en'
   currentModel: string | null
-  webSearch: boolean
   historyDepth: number
   maxBranches: number
   maxForkDepth: number
