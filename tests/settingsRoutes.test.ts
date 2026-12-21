@@ -15,7 +15,7 @@ beforeEach(async () => {
   cookie = await loginAs(app, deps)
 })
 
-const DEFAULT_VIEW = { siteName: '', locale: 'es', currentModel: null, webSearch: true, historyDepth: 10, maxBranches: 20, maxForkDepth: 10, modelOverrides: {} }
+const DEFAULT_VIEW = { siteName: '', locale: 'es', currentModel: null, historyDepth: 10, maxBranches: 20, maxForkDepth: 10, modelOverrides: {} }
 
 const patch = (body: unknown, c = cookie) =>
   app.request('/api/settings', { method: 'PATCH', headers: { host: ADMIN, cookie: c, 'content-type': 'application/json' }, body: JSON.stringify(body) })
@@ -34,11 +34,8 @@ describe('/api/settings', () => {
     expect(await (await patch({ siteName: 'Otro' })).json()).toMatchObject({ siteName: 'Otro', locale: 'en' })
   })
 
-  it('PATCH enciende y apaga la búsqueda web', async () => {
-    expect(await (await patch({ webSearch: false })).json()).toMatchObject({ webSearch: false })
-    expect(deps.settings.get('webSearch')).toBe(false)
-    expect((await patch({ webSearch: 'no' })).status).toBe(400)
-    expect(await (await patch({ webSearch: true })).json()).toMatchObject({ webSearch: true })
+  it('la búsqueda web no es un ajuste: PATCH con webSearch se rechaza', async () => {
+    expect((await patch({ webSearch: false })).status).toBe(400)
   })
 
   it('rechaza idioma desconocido, campos ajenos o nombre demasiado largo', async () => {

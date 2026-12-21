@@ -1,3 +1,5 @@
+import type { SystemModelMessage } from 'ai'
+import { STABLE_PREFIX } from '../llm/cache.js'
 import type { Axes } from '../proposals/store.js'
 import type { Brief, Stage } from './stages.js'
 
@@ -220,7 +222,12 @@ const EN: Texts = {
 
 const TEXTS: Record<Locale, Texts> = { es: ES, en: EN }
 
-export function buildSystemPrompt(s: PromptState): string {
+/**
+ * Prompt de sistema en dos mensajes: primero lo que no cambia entre turnos ni etapas (reglas,
+ * convenciones, lo responsivo, lo que se evita), marcado como punto de caché; después la etapa y
+ * el estado (brief, manual, borrador, archivos), que cambian. Así el prefijo se reusa.
+ */
+export function buildSystemInstructions(s: PromptState): SystemModelMessage[] {
   const t = TEXTS[s.locale] ?? ES
   const bullets = (items: string[]) => items.map((i) => `- ${i}`).join('\n')
   const state: string[] = []
@@ -233,13 +240,17 @@ export function buildSystemPrompt(s: PromptState): string {
     const extra = s.fileList.length - shown.length
     state.push(`${t.files(s.fileList.length)}\n${shown.join('\n')}${extra > 0 ? `\n${t.moreFiles(extra)}` : ''}`)
   }
+  const stable = [t.intro, bullets(t.rules), `## ${t.treeTitle}\n${bullets(t.tree)}`, `## ${t.responsiveTitle}\n${bullets(t.responsive)}`, `## ${t.avoidTitle}\n${bullets(t.avoid)}`].join('\n\n')
+  const dynamic = [`## ${t.stageTitle}: ${t.stageNames[s.stage]}\n${t.stage[s.stage](s)}`, `## ${t.stateTitle}\n${state.join('\n\n')}`].join('\n\n')
   return [
-    t.intro,
-    bullets(t.rules),
-    `## ${t.stageTitle}: ${t.stageNames[s.stage]}\n${t.stage[s.stage](s)}`,
-    `## ${t.treeTitle}\n${bullets(t.tree)}`,
-    `## ${t.responsiveTitle}\n${bullets(t.responsive)}`,
-    `## ${t.avoidTitle}\n${bullets(t.avoid)}`,
-    `## ${t.stateTitle}\n${state.join('\n\n')}`,
-  ].join('\n\n')
+    { role: 'system', content: stable, providerOptions: STABLE_PREFIX },
+    { role: 'system', content: dynamic },
+  ]
+}
+
+/** El mismo prompt como un solo texto (para estimar tokens y para leerlo en las pruebas). */
+export function buildSystemPrompt(s: PromptState): string {
+  return buildSystemInstructions(s)
+    .map((m) => m.content)
+    .join('\n\n')
 }

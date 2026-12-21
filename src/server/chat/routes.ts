@@ -143,16 +143,6 @@ export function createChatRoutes(deps: Pick<Deps, 'db' | 'config' | 'engine' | '
     }
   })
 
-  routes.post('/api/chat/compact', async (c) => {
-    try {
-      return c.json({ uptoSeq: await engine.compact() })
-    } catch (e) {
-      if (e instanceof BusyError || e instanceof ConflictError || e instanceof NoModelError) return startFailure(c, e)
-      console.warn(`[chat] la compactación manual falló: ${e instanceof Error ? e.message : String(e)}`)
-      return c.json({ error: 'compaction_failed' }, 502)
-    }
-  })
-
   routes.get('/api/chat/state', (c) => {
     const s = engine.state()
     return c.json({

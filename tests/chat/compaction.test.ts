@@ -175,6 +175,54 @@ describe('compact / contextFor', () => {
   })
 })
 
+describe('contextFor: lo pesado de herramientas viejas no se reenvía', () => {
+  const big = (c: string) => c.repeat(5000)
+  const tool = (name: string, input: unknown, output: unknown) =>
+    engine().messages.insert({ role: 'assistant', status: 'complete', parts: [{ type: 'tool', id: `t-${name}-${Math.random()}`, name, input, output }, { type: 'text', text: `usé ${name}` }] })
+
+  it('lecturas, páginas traídas, escrituras y propuestas viejas viajan como marcador con el tamaño; lo reciente, entero', () => {
+    tool('read_file', { path: 'index.html' }, { path: 'index.html', content: big('L') })
+    tool('fetch_url', { url: 'https://a.example' }, { finalUrl: 'https://a.example/', content: big('F') })
+    tool('write_file', { path: 'a.html', content: big('W') }, { path: 'a.html', bytes: 5000 })
+    tool('create_proposal', { title: 'Obras', files: [{ path: 'index.html', content: big('P') }] }, { id: 'p1', round: 1, errors: [] })
+    tool('save_style_guide', { markdown: big('S') }, { saved: true })
+    seed(3) // 6 mensajes más: lo anterior ya no es reciente
+    tool('read_file', { path: 'b.html' }, { path: 'b.html', content: big('R') })
+    const ctx = JSON.stringify(contextFor(cdeps()))
+    for (const c of ['L', 'F', 'W', 'P', 'S']) expect(ctx, c).not.toContain(c.repeat(100))
+    expect(ctx).toContain('R'.repeat(5000))
+    // El marcador dice qué se omitió y cómo recuperarlo; la ruta y la forma del resultado quedan.
+    expect(ctx).toContain('[omitido: 5000 caracteres')
+    expect(ctx).toContain('"path":"index.html"')
+    expect(ctx).toContain('"finalUrl":"https://a.example/"')
+  })
+
+  it('textos cortos y herramientas de terceros (búsqueda web del proveedor) no se tocan', () => {
+    tool('read_file', { path: 'chico.html' }, { path: 'chico.html', content: 'corto' })
+    tool('web_search', { query: 'x' }, { results: [{ encrypted: big('E') }] })
+    seed(4)
+    const ctx = JSON.stringify(contextFor(cdeps()))
+    expect(ctx).toContain('"content":"corto"')
+    expect(ctx).toContain('E'.repeat(5000))
+  })
+
+  it('en inglés el marcador va en inglés', () => {
+    tool('read_file', { path: 'index.html' }, { path: 'index.html', content: big('L') })
+    seed(4)
+    expect(JSON.stringify(contextFor({ ...cdeps(), locale: 'en' }))).toContain('[omitted: 5000 characters')
+  })
+
+  it('los adjuntos de mensajes ya resumidos no viajan: solo el resumen', async () => {
+    engine().messages.insert({ role: 'user', status: 'complete', parts: [{ type: 'attachment', id: 'adj-viejo' }, { type: 'text', text: 'mirá esta foto' }] })
+    seed(12)
+    fake.script([{ text: 'RESUMEN con la foto descrita' }])
+    await compact(cdeps())
+    const rendered: string[] = []
+    contextFor({ ...cdeps(), attachmentParts: (id) => (rendered.push(id), [{ type: 'text', text: `<attachment id=${id}>` }]) })
+    expect(rendered).not.toContain('adj-viejo')
+  })
+})
+
 describe('compactación automática en el motor', () => {
   const small = () => deps.settings.set('modelOverrides', { 'fake:basic': { contextWindow: 8000 } })
 
@@ -221,51 +269,14 @@ describe('compactación automática en el motor', () => {
   })
 })
 
-describe('POST /api/chat/compact', () => {
-  const ADMIN = 'admin.mafer.dev'
-  let app: ReturnType<typeof createApp>
-  let cookie: string
-  beforeEach(async () => {
-    app = createApp(deps)
-    cookie = await loginAs(app, deps)
-  })
-  const post = (withCookie = true) => app.request('/api/chat/compact', { method: 'POST', headers: { host: ADMIN, ...(withCookie ? { cookie } : {}) } })
-
-  it('exige sesión', async () => {
-    expect((await post(false)).status).toBe(401)
-  })
-
-  it('compacta a pedido y devuelve uptoSeq; GET messages sigue devolviendo todo', async () => {
+describe('compactación solo automática', () => {
+  it('no hay ruta para compactar a pedido', async () => {
+    const app = createApp(deps)
+    const cookie = await loginAs(app, deps)
     seed(10)
-    fake.script([{ text: 'MANUAL' }])
-    const res = await post()
-    expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ uptoSeq: 8 })
-    const msgs = await app.request('/api/chat/messages?limit=200', { headers: { host: ADMIN, cookie } })
-    expect(((await msgs.json()) as { messages: unknown[] }).messages).toHaveLength(20)
-  })
-
-  it('sin nada que compactar → 200 con el valor sin cambios', async () => {
-    seed(3)
-    const res = await post()
-    expect(res.status).toBe(200)
-    expect(await res.json()).toEqual({ uptoSeq: 0 })
+    const res = await app.request('/api/chat/compact', { method: 'POST', headers: { host: 'admin.mafer.dev', cookie } })
+    expect(res.status).toBe(404)
     expect(fake.calls).toHaveLength(0)
-  })
-
-  it('409 mientras corre un turno', async () => {
-    fake.script([{ text: 'hola' }])
-    const events = engine().start()
-    expect((await post()).status).toBe(409)
-    await collect(events)
-  })
-
-  it('si el resumen falla manualmente → 502 y nada cambia', async () => {
-    vi.spyOn(console, 'warn').mockImplementation(() => {})
-    seed(10)
-    fake.script([{ error: 'caído' }])
-    const res = await post()
-    expect(res.status).toBe(502)
     expect(engine().conversation.state().summary).toBeNull()
   })
 })

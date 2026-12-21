@@ -101,7 +101,7 @@ function proposalManifest(store: VersionStore, files: { path: string; content: s
 
 /**
  * Registro de herramientas: cada una declara en qué etapas existe. La búsqueda web nativa del
- * proveedor no está acá: la agrega el motor si `settings.webSearch` y el proveedor la tiene.
+ * proveedor no está acá: la agrega el motor siempre que el modelo la tenga.
  */
 const REGISTRY: ToolDef[] = [
   {

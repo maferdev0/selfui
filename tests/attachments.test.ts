@@ -443,7 +443,8 @@ describe('búsqueda web nativa', () => {
   const fakeSearch = tool({ description: 'buscar', inputSchema: z.object({ q: z.string() }), execute: async () => ({ results: [] }) })
   const toolNames = (i: number) => fake.calls[i]!.tools?.map((t) => t.name).sort()
 
-  it('con settings.webSearch y herramienta del proveedor, se agrega en todas las etapas', async () => {
+  it('con un modelo que la tiene, se agrega siempre, en todas las etapas', async () => {
+    deps.settings.set('modelOverrides', { 'fake:basic': { webSearch: true } })
     const spy = vi.spyOn(fake, 'webSearchTool').mockReturnValue(fakeSearch as never)
     for (const [i, stage] of (['brief', 'proposals', 'build'] as const).entries()) {
       deps.engine.conversation.setStage(stage)
@@ -455,12 +456,13 @@ describe('búsqueda web nativa', () => {
     expect(spy).toHaveBeenCalledWith('basic')
   })
 
-  it('sin settings.webSearch, o si el proveedor no tiene, no hay búsqueda', async () => {
+  it('si el proveedor no la tiene, o el modelo no la admite, no hay búsqueda', async () => {
+    deps.settings.set('modelOverrides', { 'fake:basic': { webSearch: true } })
     fake.script([{ text: 'ok' }])
     await collect(deps.engine.send({ text: 'hola', attachmentIds: [] }))
     expect(toolNames(0)).not.toContain('web_search')
     vi.spyOn(fake, 'webSearchTool').mockReturnValue(fakeSearch as never)
-    deps.settings.set('webSearch', false)
+    deps.settings.set('modelOverrides', { 'fake:basic': { webSearch: false } })
     fake.script([{ text: 'ok' }])
     await collect(deps.engine.send({ text: 'hola', attachmentIds: [] }))
     expect(toolNames(1)).not.toContain('web_search')

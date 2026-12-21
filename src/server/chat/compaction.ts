@@ -79,6 +79,44 @@ export function pending(d: Pick<CompactionDeps, 'messages' | 'conversation' | 'e
   return history(d).filter((m) => m.seq > upto)
 }
 
+/**
+ * Herramientas propias cuyo contenido pesado (cuerpos de archivos, páginas traídas, archivos
+ * escritos, el manual) se puede volver a pedir o ya está en el prompt de sistema. Las del
+ * proveedor (búsqueda web) no se tocan: su resultado puede venir cifrado y tiene que volver igual.
+ */
+const ELIDABLE_TOOLS = new Set(['read_file', 'fetch_url', 'write_file', 'edit_file', 'create_proposal', 'save_style_guide'])
+/** Los mensajes más recientes viajan enteros: el modelo suele seguir trabajando sobre eso. */
+export const FULL_TOOL_MESSAGES = 6
+/** Un texto de una herramienta vieja más largo que esto viaja como marcador con su tamaño. */
+export const ELIDE_MIN_CHARS = 1000
+
+const ELIDED: Record<Locale, (n: number) => string> = {
+  es: (n) => `[omitido: ${n} caracteres; ya no está en el contexto — volvé a leer el archivo o la página si lo necesitás]`,
+  en: (n) => `[omitted: ${n} characters; no longer in context — read the file or page again if you need it]`,
+}
+
+function elide(value: unknown, locale: Locale): unknown {
+  if (typeof value === 'string') return value.length > ELIDE_MIN_CHARS ? ELIDED[locale](value.length) : value
+  if (Array.isArray(value)) return value.map((v) => elide(v, locale))
+  if (value && typeof value === 'object') return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, elide(v, locale)]))
+  return value
+}
+
+/**
+ * Copia de los mensajes con lo pesado de las herramientas viejas reemplazado por un marcador
+ * (rutas, ids y la forma del resultado quedan). No cambia lo guardado ni lo que ve el usuario.
+ */
+export function elideToolPayloads(msgs: Message[], locale: Locale, keepLast = FULL_TOOL_MESSAGES): Message[] {
+  const cut = msgs.length - keepLast
+  return msgs.map((m, i) => {
+    if (i >= cut || m.role !== 'assistant' || !m.parts.some((p) => p.type === 'tool' && ELIDABLE_TOOLS.has(p.name))) return m
+    return {
+      ...m,
+      parts: m.parts.map((p) => (p.type === 'tool' && ELIDABLE_TOOLS.has(p.name) ? { ...p, input: elide(p.input, locale), ...(p.output !== undefined ? { output: elide(p.output, locale) } : {}) } : p)),
+    }
+  })
+}
+
 const SUMMARY_NOTE: Record<Locale, (s: string) => string> = {
   es: (s) => `<system-note>\nResumen de la conversación anterior (los mensajes originales siguen en el historial del usuario, pero ya no los ves):\n\n${s}\n</system-note>`,
   en: (s) => `<system-note>\nSummary of the earlier conversation (the original messages remain in the user's history, but you no longer see them):\n\n${s}\n</system-note>`,
@@ -86,7 +124,8 @@ const SUMMARY_NOTE: Record<Locale, (s: string) => string> = {
 
 /**
  * Historial para el modelo (el prompt de sistema va aparte, en `instructions`): el resumen como
- * primer mensaje y los mensajes vigentes posteriores al último resumido.
+ * primer mensaje y los mensajes vigentes posteriores al último resumido. Lo resumido no viaja
+ * (tampoco sus adjuntos); de los adjuntos y herramientas viejos va solo un marcador.
  */
 export function contextFor(d: Pick<CompactionDeps, 'messages' | 'conversation' | 'locale' | 'excludeId' | 'attachmentParts'>): ModelMessage[] {
   const { summary } = d.conversation.state()
@@ -99,7 +138,7 @@ export function contextFor(d: Pick<CompactionDeps, 'messages' | 'conversation' |
     if (lastUser) full.add(lastUser.id)
     render = (id, m) => parts(id, full.has(m.id))
   }
-  const out = toModelMessages(msgs, render)
+  const out = toModelMessages(elideToolPayloads(msgs, d.locale), render)
   return summary ? [{ role: 'user', content: SUMMARY_NOTE[d.locale](summary) }, ...out] : out
 }
 

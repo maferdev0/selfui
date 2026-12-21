@@ -22,7 +22,6 @@ const patchBody = z
   .object({
     siteName: z.string().trim().max(120),
     locale: z.enum(['es', 'en']),
-    webSearch: z.boolean(),
     historyDepth: z.number().int().min(1).max(100),
     maxBranches: z.number().int().min(1).max(100),
     maxForkDepth: z.number().int().min(1).max(50),
@@ -34,8 +33,7 @@ const patchBody = z
   .strict()
 
 /**
- * `GET /api/settings` y `PATCH /api/settings`, con sesión: nombre del sitio e idioma, la búsqueda
- * web del chat, los límites del historial y las correcciones de capacidades por modelo;
+ * `GET /api/settings` y `PATCH /api/settings`, con sesión: nombre del sitio e idioma, los límites del historial y las correcciones de capacidades por modelo;
  * `currentModel` dice si la instalación ya eligió modelo. Bajar `maxBranches` o `maxForkDepth` por
  * debajo del árbol actual no toca nada: solo limita las ramas nuevas.
  */
@@ -47,7 +45,6 @@ export function createSettingsRoutes(deps: Pick<Deps, 'db' | 'config' | 'setting
     siteName: settings.get('siteName'),
     locale: settings.get('locale'),
     currentModel: settings.get('currentModel'),
-    webSearch: settings.get('webSearch'),
     historyDepth: settings.get('historyDepth'),
     maxBranches: settings.get('maxBranches'),
     maxForkDepth: settings.get('maxForkDepth'),

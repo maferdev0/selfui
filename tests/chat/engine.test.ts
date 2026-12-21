@@ -1,4 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { tool } from 'ai'
+import { z } from 'zod'
 import { makeDeps } from '../helpers.js'
 import { commitSite } from '../site/util.js'
 import type { Deps } from '../../src/server/app.js'
@@ -604,5 +606,59 @@ describe('ronda de correcciones', () => {
     fake.script([{ tool: 'save_style_guide', input: { markdown: '# Manual' } }, { text: 'una respuesta larga con muchas palabras para cortarla' }])
     for await (const e of engine.send({ text: 'seguí', attachmentIds: [] })) if (e.type === 'text-delta') engine.stop()
     expect(engine.conversation.state().styleGuide).toBe('# Manual')
+  })
+})
+
+describe('búsqueda web: siempre, si el modelo la tiene', () => {
+  const webTool = tool({ description: 'buscar', inputSchema: z.object({ query: z.string() }), execute: async () => ({ results: [] }) })
+
+  it('con un modelo que la tiene, la herramienta nativa viaja en cada turno (no hay ajuste que la apague)', async () => {
+    deps.settings.set('modelOverrides', { 'fake:basic': { webSearch: true } })
+    const spy = vi.spyOn(fake, 'webSearchTool').mockReturnValue(webTool as never)
+    fake.script([{ text: 'Hola.' }])
+    await collect(engine.start())
+    expect(spy).toHaveBeenCalledWith('basic')
+    expect(fake.calls[0]!.tools?.map((t) => t.name)).toContain('web_search')
+  })
+
+  it('con un modelo que no la tiene, no se manda aunque el proveedor la ofrezca', async () => {
+    vi.spyOn(fake, 'webSearchTool').mockReturnValue(webTool as never)
+    fake.script([{ text: 'Hola.' }])
+    await collect(engine.start())
+    expect(fake.calls[0]!.tools?.map((t) => t.name)).not.toContain('web_search')
+  })
+})
+
+describe('caché de prompt: el prefijo estable va primero y marcado', () => {
+  type SystemMsg = { role: string; content: string; providerOptions?: Record<string, unknown> }
+  const systemOf = (i: number) => (fake.calls[i]!.prompt as SystemMsg[]).filter((m) => m.role === 'system')
+
+  it('dos mensajes de sistema: el estable (con punto de caché) y el de la etapa y el estado', async () => {
+    fake.script([{ text: 'Hola.' }])
+    await collect(engine.start())
+    const [stable, dynamic] = systemOf(0)
+    expect(stable!.providerOptions).toEqual({ anthropic: { cacheControl: { type: 'ephemeral' } } })
+    expect(stable!.content).toContain('## Sitio responsivo')
+    expect(stable!.content).not.toContain('Etapa actual')
+    expect(stable!.content).not.toContain('Brief:')
+    expect(dynamic!.providerOptions).toBeUndefined()
+    expect(dynamic!.content).toContain('Etapa actual: brief')
+  })
+
+  it('el prefijo estable es idéntico byte a byte entre etapas y turnos (si no, la caché no sirve)', async () => {
+    fake.script([{ text: 'Hola.' }])
+    await collect(engine.start())
+    toBuild()
+    await buildTurn({ 'index.html': '<h1>x</h1>' })
+    const first = systemOf(0)[0]!.content
+    const last = systemOf(fake.calls.length - 2)[0]!.content
+    expect(last).toBe(first)
+  })
+
+  it('la llamada del turno lleva las opciones de caché del proveedor; el resumen de una línea no', async () => {
+    toBuild()
+    await buildTurn({ 'index.html': '<h1>x</h1>' })
+    // fake: sin caché propia, solo el esfuerzo.
+    expect(fake.calls[0]!.providerOptions).toEqual({ fake: { effort: 'medium' } })
   })
 })

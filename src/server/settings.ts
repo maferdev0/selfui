@@ -10,7 +10,6 @@ export interface SettingsMap {
   hiddenModels: string[]
   currentModel: string | null
   currentEffort: 'low' | 'medium' | 'high'
-  webSearch: boolean
   modelOverrides: CapabilityOverrides
 }
 
@@ -23,7 +22,6 @@ const DEFAULTS: SettingsMap = {
   hiddenModels: [],
   currentModel: null,
   currentEffort: 'medium',
-  webSearch: true,
   modelOverrides: {},
 }
 

@@ -3,6 +3,7 @@ import type { Deps } from '../app.js'
 import { getProvider } from '../llm/providers.js'
 import { capabilitiesFor, parseModelRef, type ModelRef } from '../llm/capabilities.js'
 import { effortOptions } from '../llm/effort.js'
+import { cacheOptions, mergeProviderOptions } from '../llm/cache.js'
 import { finalizeManifest } from '../site/validate.js'
 import { siteInfo } from '../site/serve.js'
 import { ProposalStore } from '../proposals/store.js'
@@ -12,8 +13,8 @@ import { Staging } from '../tree/staging.js'
 import { BranchLimitError, ForkDepthError, type Manifest, type VNode } from '../versions/store.js'
 import { Channel } from './channel.js'
 import { MessageStore, type ChatEvent, type MessageStatus, type Part } from './messages.js'
-import { compact, contextFor, estimateTokens, needsCompaction, pending, textTokens, type CompactionDeps } from './compaction.js'
-import { buildSystemPrompt, type Locale } from './prompt.js'
+import { compact, contextFor, elideToolPayloads, estimateTokens, needsCompaction, pending, textTokens, type CompactionDeps } from './compaction.js'
+import { buildSystemInstructions, type Locale } from './prompt.js'
 import { Conversation, type ConversationState, type Stage } from './stages.js'
 import { toolsFor } from './tools.js'
 
@@ -55,7 +56,7 @@ interface ResolvedModel {
   ref: ModelRef
   model: LanguageModel
   providerOptions: Record<string, unknown>
-  /** Búsqueda web nativa del proveedor, si está activada en Ajustes y el proveedor la tiene. */
+  /** Búsqueda web nativa del proveedor: siempre que el modelo la tenga (no es un ajuste). */
   webSearch: Tool | null
 }
 
@@ -178,7 +179,6 @@ export class Engine {
   readonly proposals: ProposalStore
   readonly attachments: AttachmentStore
   private turn: Turn | null = null
-  private compacting = false
 
   constructor(private deps: EngineDeps) {
     this.messages = new MessageStore(deps.db)
@@ -196,7 +196,7 @@ export class Engine {
   }
 
   isRunning(): boolean {
-    return this.turn !== null || this.compacting
+    return this.turn !== null
   }
 
   state(): ConversationState {
@@ -308,18 +308,6 @@ export class Engine {
     return this.conversation.state()
   }
 
-  /** Compactación a pedido; devuelve el `seq` hasta el que se resumió (sin cambios si no había nada). */
-  async compact(): Promise<number> {
-    this.ensureIdle()
-    const model = this.resolveModel()
-    this.compacting = true
-    try {
-      return await compact(this.compactionDeps(model))
-    } finally {
-      this.compacting = false
-    }
-  }
-
   private compactionDeps(model: ResolvedModel, excludeId?: string, signal?: AbortSignal): CompactionDeps {
     const caps = capabilitiesFor(model.ref, this.deps.settings.get('modelOverrides'))
     const render = attachmentRenderer(this.attachments, caps, this.locale)
@@ -358,7 +346,7 @@ export class Engine {
   }
 
   private ensureIdle(): void {
-    if (this.turn || this.compacting) throw new BusyError()
+    if (this.turn) throw new BusyError()
   }
 
   private ensureStage(stage: Stage): void {
@@ -374,7 +362,7 @@ export class Engine {
       ref: ref as ModelRef,
       model: provider.languageModel(parsed.id),
       providerOptions: effortOptions(ref as ModelRef, this.deps.settings.get('currentEffort'), this.deps.settings.get('modelOverrides')),
-      webSearch: this.deps.settings.get('webSearch') ? provider.webSearchTool(parsed.id) : null,
+      webSearch: capabilitiesFor(ref as ModelRef, this.deps.settings.get('modelOverrides')).webSearch ? provider.webSearchTool(parsed.id) : null,
     }
   }
 
@@ -474,7 +462,7 @@ export class Engine {
     try {
       staging = new Staging(store, base)
       const state = this.conversation.state()
-      const instructions = buildSystemPrompt({
+      const instructions = buildSystemInstructions({
         stage,
         brief: state.brief,
         briefConfirmed: state.briefConfirmed,
@@ -485,7 +473,7 @@ export class Engine {
         proposals: stage === 'proposals' ? this.proposals.list().filter((p) => p.errors.length === 0).map((p) => ({ round: p.round, title: p.title, axes: p.axes })) : undefined,
       })
       const cdeps = this.compactionDeps(model, turn.messageId, signal)
-      await this.compactIfNeeded(cdeps, model.ref, instructions, emit)
+      await this.compactIfNeeded(cdeps, model.ref, instructions.map((m) => m.content).join('\n\n'), emit)
       if (signal.aborted) throw signal.reason
       const tools = toolsFor(stage, {
         staging,
@@ -505,7 +493,8 @@ export class Engine {
         tools,
         stopWhen: isStepCount(MAX_STEPS),
         abortSignal: signal,
-        providerOptions: model.providerOptions as never,
+        // Esfuerzo y caché de prompt; el resumen de una línea y la compactación van sin caché (son de una vez).
+        providerOptions: mergeProviderOptions(model.providerOptions, cacheOptions(model.ref)) as never,
         onError: () => {},
       })
       for await (const part of result.fullStream) {
@@ -622,7 +611,7 @@ export class Engine {
   private async compactIfNeeded(cdeps: CompactionDeps, ref: ModelRef, instructions: string, emit: (e: ChatEvent) => void): Promise<void> {
     const { contextWindow } = capabilitiesFor(ref, this.deps.settings.get('modelOverrides'))
     const summary = this.conversation.state().summary
-    const tokens = estimateTokens(pending(cdeps), (id) => this.attachments.get(id)) + textTokens(instructions) + (summary ? textTokens(summary) : 0)
+    const tokens = estimateTokens(elideToolPayloads(pending(cdeps), cdeps.locale), (id) => this.attachments.get(id)) + textTokens(instructions) + (summary ? textTokens(summary) : 0)
     if (!needsCompaction(tokens, contextWindow)) return
     try {
       const before = this.conversation.state().summaryUptoSeq
