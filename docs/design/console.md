@@ -27,13 +27,22 @@ Muestras (2x, se regeneran con los scripts de `scripts/`, ver cada sección):
   inalcanzable. La instalación pide repetir la contraseña.
 - **Consola** (`routes/Console.tsx`, `ui/Sidebar.tsx`): una **barra lateral** a la izquierda (logo y
   nombre del sitio, que es el `h1`; las cinco secciones con ícono y rótulo: Chat, Versiones,
-  Contenido, Envíos, Archivos; y **Cerrar sesión** al pie). La actual: fondo del color de la
+  Contenido, Envíos, Archivos; y al pie, en una fila, **Cerrar sesión** a la izquierda y el
+  **engranaje de Ajustes** a la derecha: `aria-label` y `title` «Ajustes», y con Ajustes abierto
+  `aria-current` con fondo y filete, no solo color). La actual: fondo del color de la
   página, filete y peso 500, con `aria-current`. Se **pliega** a una columna de íconos (botón con
   `aria-expanded`; cada sección con `aria-label` y `title`) y se recuerda en `localStorage`
-  (`selfui.sidebar`). A la derecha, el área principal: una **barra de arriba** de 48 px con
-  deshacer/rehacer, el borrador y **Publicar** (botón primario); los avisos; la pantalla; y una
-  **barra de abajo** fina con solo el **engranaje de Ajustes** en la esquina derecha
-  (`aria-label` «Ajustes»).
+  (`selfui.sidebar`); plegada, «Cerrar sesión» y el engranaje quedan apilados como íconos con
+  `title`. A la derecha, el área principal: una **barra de arriba** de 48 px con deshacer/rehacer,
+  el borrador y **Publicar** (botón primario); los avisos; y la pantalla. No hay barra de abajo.
+- **Un solo desplazador.** La consola mide exactamente el viewport (`100dvh`, con `100vh` de
+  respaldo), `html` y `body` no se desplazan y cada pantalla tiene una sola columna con scroll (más
+  lo que se desplaza de por sí: transcripción, código, árbol, tablas, diálogos). La consola, el área
+  principal, las columnas y `.table-scroll` son `position: relative`: un `position: absolute` sin
+  ancestro posicionado (los `.sr-only` de una tabla) se ubicaba contra el documento y lo estiraba;
+  era la segunda barra de Ajustes que, al llegar al final, corría todo hacia arriba. En Ajustes el
+  índice es una columna fija al lado de la hoja; no tiene scroll propio mientras entra. Muestras:
+  `settings-bottom-{1920,1280}-{expanded,collapsed}-dark.png` (`npx tsx scripts/work-screenshots.ts`).
 - **Sin explicaciones en la interfaz.** Rótulos, valores, acciones, estado real, errores y
   validación; una frase de consecuencia solo en confirmaciones destructivas y un renglón en los
   estados vacíos. Lo que explica por qué la interfaz hace algo vive en este documento y en el
@@ -306,7 +315,10 @@ todas las pantallas en los cuatro anchos e imprime la auditoría).
 - **Prueba:** `tests/e2e/responsive.spec.ts` recorre cada pantalla a 320 × 640, 390 × 844,
   768 × 1024 y 1280 × 800 con la auditoría de `tests/e2e/audit.ts`: scroll horizontal de la página
   y de las columnas principales, elementos fuera de pantalla que no estén dentro de un desplazador
-  pensado como tal, objetivos < 44 px con dedo, cosas solo con hover y campos < 16 px.
+  pensado como tal, objetivos < 44 px con dedo, cosas solo con hover y campos < 16 px. Además,
+  `verticalScroll` revisa cada pantalla de la consola a 1920 × 1080 y los cuatro anchos, con la
+  barra abierta y plegada, también después de llegar al final y seguir girando la rueda: el
+  documento no se desplaza nada y hay un solo desplazador vertical no previsto.
 
 ## Página pública provisoria
 

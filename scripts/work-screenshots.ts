@@ -1,6 +1,8 @@
 /**
  * Capturas de las pantallas de trabajo (docs/design/{content,submissions,files,settings}-light.png y
- * content-dark.png), a 2x, con un sitio armado por la API sobre el proveedor simulado.
+ * content-dark.png), a 2x, con un sitio armado por la API sobre el proveedor simulado; y Ajustes
+ * desplazado hasta el final a 1920 y 1280 px, con la barra abierta y plegada
+ * (docs/design/settings-bottom-{1920,1280}-{expanded,collapsed}-dark.png, a 1x).
  * Uso: npx tsx scripts/work-screenshots.ts
  */
 import { chromium, type Page } from '@playwright/test'
@@ -136,7 +138,31 @@ try {
   await p.getByRole('heading', { name: 'Historial' }).waitFor()
   await p.getByRole('navigation', { name: 'Secciones de ajustes' }).getByRole('button', { name: /Modelos/ }).click()
   await capture(p, 'settings', ['light'])
+  const storage = await context.storageState()
   await context.close()
+
+  // Ajustes hasta el final, en oscuro, a 1920×1080 y 1280×800, con la barra lateral abierta y plegada:
+  // una sola barra de desplazamiento y el engranaje al pie de la barra lateral.
+  for (const [w, h] of [[1920, 1080], [1280, 800]] as const) {
+    for (const collapsed of [false, true]) {
+      const ctx = await browser.newContext({ locale: 'es-UY', viewport: { width: w, height: h }, deviceScaleFactor: 1, colorScheme: 'dark', storageState: storage })
+      await ctx.addInitScript((c) => {
+        localStorage.setItem('selfui.theme', 'dark')
+        if (c) localStorage.setItem('selfui.sidebar', 'collapsed')
+        else localStorage.removeItem('selfui.sidebar')
+      }, collapsed)
+      const q = await ctx.newPage()
+      await q.goto(`${ADMIN}/settings`)
+      await q.getByRole('heading', { name: 'Cuenta' }).waitFor()
+      await q.evaluate(() => document.fonts.ready)
+      await q.locator('.work-main').evaluate((el) => el.scrollTo(0, el.scrollHeight))
+      await q.mouse.move(w / 2, h / 2)
+      await q.mouse.wheel(0, 2000)
+      await q.waitForTimeout(400)
+      await q.screenshot({ path: `docs/design/settings-bottom-${w}-${collapsed ? 'collapsed' : 'expanded'}-dark.png` })
+      await ctx.close()
+    }
+  }
 } finally {
   await browser.close()
   await teardown()
