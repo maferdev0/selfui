@@ -19,6 +19,9 @@ services:
       # Proxies inversos delante del contenedor: 1 con un proxy, 0 sin ninguno. Ver README antes
       # de poner 2 o más.
       TRUST_PROXY_HOPS: ${TRUST_PROXY_HOPS:-1}
+      # 1: al arrancar imprime en los logs una clave de recuperación del acceso (ver README,
+      # «Recuperar el acceso»). Sacala después de usarla.
+      SELFUI_RECOVERY: ${SELFUI_RECOVERY:-}
     volumes:
       - selfui-data:/data
 

@@ -10,6 +10,7 @@
     "dev": "node scripts/dev.mjs",
     "build": "tsc -p tsconfig.json && mkdir -p dist/src/server/migrations && cp src/server/migrations/*.sql dist/src/server/migrations/ && mkdir -p dist/src/server/site && cp src/server/site/*.html dist/src/server/site/ && npm run build:web",
     "start": "node dist/src/server/index.js",
+    "recovery-key": "tsx src/server/cli.ts recovery-key",
     "test": "vitest run",
     "dev:server": "tsx watch src/server/index.ts",
     "build:web": "tsc -p tsconfig.web.json && vite build",

@@ -7,6 +7,12 @@ export interface Config {
   production: boolean
   /** Proxies de confianza delante del proceso: cuántas entradas de `X-Forwarded-For` contar desde la derecha. */
   trustProxyHops: number
+  /**
+   * `SELFUI_RECOVERY=1`: al arrancar, si ya hay usuario, imprime en los logs una clave de
+   * recuperación nueva (para plataformas sin acceso a una terminal del contenedor). Solo se lee del
+   * entorno del proceso; ningún pedido la activa.
+   */
+  recovery: boolean
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv): Config {
@@ -20,6 +26,8 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
   const rawHops = env.TRUST_PROXY_HOPS?.trim() || '1'
   const trustProxyHops = Number(rawHops)
   if (!/^\d$/.test(rawHops) || trustProxyHops > 5) throw new Error(`TRUST_PROXY_HOPS inválido (0 a 5): ${env.TRUST_PROXY_HOPS}`)
+  const rawRecovery = env.SELFUI_RECOVERY?.trim().toLowerCase() ?? ''
+  if (!['', '0', '1', 'false', 'true'].includes(rawRecovery)) throw new Error(`SELFUI_RECOVERY inválido (vacío, 0 o 1): ${env.SELFUI_RECOVERY}`)
   return {
     siteHost,
     adminHost,
@@ -28,5 +36,6 @@ export function loadConfig(env: NodeJS.ProcessEnv): Config {
     secret: env.SELFUI_SECRET?.trim() || null,
     production,
     trustProxyHops,
+    recovery: rawRecovery === '1' || rawRecovery === 'true',
   }
 }

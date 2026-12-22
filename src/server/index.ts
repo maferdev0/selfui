@@ -5,7 +5,7 @@ import { loadConfig } from './config.js'
 import { openDb } from './db.js'
 import { Settings } from './settings.js'
 import { createApp } from './app.js'
-import { ensureInstallToken } from './auth/install.js'
+import { startupBanners } from './auth/banner.js'
 import { loadMasterKey } from './secrets.js'
 import { ProviderKeys } from './llm/keys.js'
 import { VersionStore } from './versions/store.js'
@@ -42,25 +42,15 @@ const server = serve({ fetch: app.fetch, port: config.port }, (info) => {
   console.log(`selfui escuchando en :${info.port} (sitio ${config.siteHost}, admin ${config.adminHost})`)
 })
 
-const token = ensureInstallToken(db)
-if (token) {
-  const lines = [
-    'CLAVE DE INSTALACIÓN (sirve una sola vez)',
-    '',
-    token,
-    '',
-    `Abrí https://${config.adminHost} para crear tu usuario.`,
-  ]
-  const width = Math.max(...lines.map((l) => l.length))
-  const bar = '+' + '-'.repeat(width + 2) + '+'
-  console.log([bar, ...lines.map((l) => `| ${l.padEnd(width)} |`), bar].join('\n'))
-  // SOLO PRUEBAS: los tests de punta a punta leen la clave de este archivo en vez de los logs.
-  // En producción se ignora; `mode` no aplica a un archivo que ya existía, por eso el chmod.
-  const tokenFile = config.production ? undefined : process.env.SELFUI_TOKEN_FILE
-  if (tokenFile) {
-    writeFileSync(tokenFile, token, { mode: 0o600 })
-    chmodSync(tokenFile, 0o600)
-  }
+// Clave de instalación (sin usuario) y, con SELFUI_RECOVERY=1, clave de recuperación: a los logs.
+const banners = startupBanners(db, config)
+if (banners.text) console.log(banners.text)
+// SOLO PRUEBAS: los tests de punta a punta leen la clave de este archivo en vez de los logs.
+// En producción se ignora; `mode` no aplica a un archivo que ya existía, por eso el chmod.
+const tokenFile = config.production ? undefined : process.env.SELFUI_TOKEN_FILE
+if (banners.installToken && tokenFile) {
+  writeFileSync(tokenFile, banners.installToken, { mode: 0o600 })
+  chmodSync(tokenFile, 0o600)
 }
 
 let closing = false
