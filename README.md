@@ -39,6 +39,13 @@ tu usuario y cargá la clave del proveedor. El sitio se ve en `http://localhost:
 - Los datos quedan en el volumen `selfui_selfui-data`. Para empezar de cero:
   `docker compose down -v`.
 - Para apagarlo: `docker compose down`.
+- El usuario no distingue mayúsculas al entrar (`Martin` y `martin` son el mismo); la contraseña sí.
+- Si no podés entrar, generá una clave de recuperación y, en la pantalla de acceso, elegí
+  «Olvidé mi contraseña» (ver [Recuperar el acceso](#recuperar-el-acceso)):
+
+  ```sh
+  docker compose exec selfui node dist/src/server/cli.js recovery-key
+  ```
 
 ## Puesta en marcha
 
@@ -180,6 +187,7 @@ Estos dos ejemplos no se probaron en un servidor real; siguen la documentación 
 | `SELFUI_SECRET`    | sí          | Clave maestra. Cifra las claves de los proveedores (AES-256-GCM) y firma los enlaces de vista previa. |
 | `ADMIN_HOST`       | no          | Dominio de la consola. Vacío: `admin.<SITE_HOST>`. |
 | `TRUST_PROXY_HOPS` | no          | Cuántos proxies inversos hay delante del contenedor. Por defecto `1`. |
+| `SELFUI_RECOVERY`  | no          | `1`: al arrancar imprime en los logs una clave de recuperación del acceso. Solo para recuperar el acceso sin terminal en el contenedor; sacala después (ver [Recuperar el acceso](#recuperar-el-acceso)). |
 | `SELFUI_BIND`, `SELFUI_PORT` | no | Solo con `docker-compose.ports.yml`: dónde se publica el puerto en el host. Por defecto `127.0.0.1` y `3000`. |
 
 `SELFUI_SECRET` tiene que ser larga y aleatoria. Generala con cualquiera de estas:
@@ -200,7 +208,7 @@ después guardan la IP con otro hash, que ya no se puede comparar con el de los 
 Guardala también fuera del servidor.
 
 `TRUST_PROXY_HOPS` define de dónde sale la IP del visitante para los límites de intentos (acceso,
-clave de instalación y envíos de formularios). Cada proxy agrega a la derecha de
+clave de instalación, recuperación del acceso y envíos de formularios). Cada proxy agrega a la derecha de
 `X-Forwarded-For` la dirección de quien le habló; selfui toma la entrada número
 `TRUST_PROXY_HOPS` contando desde la derecha, e ignora lo que haya escrito el propio visitante a
 la izquierda.
@@ -245,9 +253,39 @@ en un recuadro:
 
 - Solo vale la última clave impresa: al reiniciar, la anterior deja de servir.
 - Si perdiste los logs antes de instalar, reiniciá el contenedor y usá la clave nueva.
-- Una vez creado el usuario la clave queda invalidada y no se imprime más. No hay recuperación de
-  contraseña: la contraseña se cambia desde Ajustes con la sesión abierta.
-- El acceso y la instalación admiten 5 intentos cada 15 minutos por IP.
+- Una vez creado el usuario la clave queda invalidada y no se imprime más. Si después perdés la
+  contraseña, ver [Recuperar el acceso](#recuperar-el-acceso).
+- El acceso, la instalación y la recuperación admiten 5 intentos cada 15 minutos por IP, cada uno
+  con su cupo. La ventana es deslizante y los intentos rechazados no cuentan: el bloqueo nunca dura
+  más de 15 minutos, y la consola dice en cuántos minutos se puede volver a probar.
+
+### Recuperar el acceso
+
+No hay correo ni preguntas de seguridad: recupera el acceso quien tiene el servidor, igual que con
+la clave de instalación. Se genera una **clave de recuperación** de un solo uso, que vence a los 30
+minutos; en `https://admin.<dominio>`, «Olvidé mi contraseña» pide esa clave y una contraseña nueva,
+y entra a la consola mostrando el nombre de usuario.
+
+Con una terminal en el servidor (lo habitual), con el contenedor en marcha:
+
+```sh
+docker compose exec selfui node dist/src/server/cli.js recovery-key
+# o, sin Compose:
+docker exec <contenedor> node dist/src/server/cli.js recovery-key
+```
+
+Imprime la clave en un recuadro como el de instalación. Es seguro correrlo con el servidor andando.
+Si todavía no hay usuario se niega: para eso está la clave de instalación.
+
+En plataformas sin terminal en el contenedor: agregá la variable `SELFUI_RECOVERY=1`, reiniciá y
+buscá en los logs el recuadro «CLAVE DE RECUPERACIÓN». **Sacá la variable apenas vuelvas a
+entrar**: mientras esté puesta, cada reinicio genera otra clave (y la anterior deja de servir). Sin
+usuario la variable se ignora.
+
+- Solo vale la última clave generada, por cualquiera de los dos caminos.
+- Al usarla se cierran **todas** las sesiones abiertas, en cualquier navegador, y queda abierta
+  solo la nueva.
+- La contraseña nueva sigue las mismas reglas que al instalar (al menos 10 caracteres).
 
 ### Coolify
 
@@ -315,7 +353,8 @@ npm run dev
 `npm run dev` levanta Vite (consola, con recarga en caliente) y el servidor en el puerto 3000. La
 consola queda en `http://admin.localhost:3000` y el sitio en `http://localhost:3000`. Sin
 variables usa `SITE_HOST=localhost`, guarda los datos en `./data` y, si no hay `SELFUI_SECRET`,
-genera `./data/secret.key`. La clave de instalación sale en la terminal.
+genera `./data/secret.key`. La clave de instalación sale en la terminal. Para una clave de
+recuperación del acceso, en otra terminal: `npm run recovery-key`.
 
 `SELFUI_FAKE_LLM=1` activa un modelo simulado que solo responde los guiones que le cargan las
 pruebas de punta a punta (`POST /api/_test/fake-script`); sin guion, cada turno termina en error.

@@ -6,7 +6,8 @@ información densa y alineada, color solo donde hay un estado que leer. Todo sal
 `src/web/styles/tokens.css`; `styles/app.css` solo arma componentes con esos tokens.
 
 Muestras (2x, se regeneran con los scripts de `scripts/`, ver cada sección):
-`install-light.png`, `console-sample-{light,dark}.png` (`npx tsx scripts/design-screenshots.ts`).
+`install-light.png`, `login-light.png`, `recover-light.png`, `recover-dark.png`,
+`console-sample-{light,dark}.png` (`npx tsx scripts/design-screenshots.ts`).
 
 ## Estructura
 
@@ -15,6 +16,15 @@ Muestras (2x, se regeneran con los scripts de `scripts/`, ver cada sección):
   40 rem · notas en gris). Por debajo de 1100 px las notas pasan bajo la columna; por debajo de
   720 px los pasos son una fila. Instalar y entrar siguen el idioma y el tema del navegador, sin
   selector; la puesta en marcha ya usa lo elegido en Ajustes.
+- **Acceso y recuperación** (`routes/Login.tsx`): usuario y contraseña; debajo de **Entrar**, la
+  acción de texto «Olvidé mi contraseña» cambia en la misma pantalla al formulario **Recuperar el
+  acceso**: el comando que genera la clave en mono con botón de copiar (toast «Texto copiado»),
+  clave de recuperación, contraseña nueva, **Guardar y entrar** y «Volver a entrar». Al cambiar de
+  formulario el foco va al primer campo. El usuario nunca se completa ni se muestra antes de entrar
+  (la única pista es el toast tras recuperar: «Tu usuario es …»). Los errores del acceso son
+  distintos y en texto: credenciales incorrectas (el foco vuelve a la contraseña, seleccionada),
+  demasiados intentos con los minutos que faltan (del `Retry-After` del servidor) y servidor
+  inalcanzable. La instalación pide repetir la contraseña.
 - **Consola** (`routes/Console.tsx`, `ui/Sidebar.tsx`): una **barra lateral** a la izquierda (logo y
   nombre del sitio, que es el `h1`; las cinco secciones con ícono y rótulo: Chat, Versiones,
   Contenido, Envíos, Archivos; y **Cerrar sesión** al pie). La actual: fondo del color de la
@@ -83,6 +93,14 @@ los campos, 3:1. El azul y el rojo puros (`#0070f3`, `#e00`) dan 4.5 sobre blanc
 - **Campos**: 40 px, borde `--gray-4`, radio 6; al enfocar, borde de tinta y anillo azul de 2 px.
   Rótulo arriba (13 px, 500), ayuda abajo en gris, error en rojo con ✕ y borde rojo. Etiqueta real,
   `aria-describedby`, `aria-invalid`.
+- **Contraseña** (`PasswordField` en `ui/Field.tsx`, en instalar, entrar, recuperar y Ajustes):
+  el campo con un botón de ojo pegado a la derecha, un cuadrado del alto del campo (44 px con
+  dedo). Es un botón de alternar: nombre fijo «Mostrar contraseña» y `aria-pressed`; el `title`
+  dice «Ocultar contraseña» mientras se ve; `type="button"`, nunca envía. Mientras Bloq Mayús está
+  activado, debajo del campo el texto «Bloq Mayús está activado.» (en `--fg-2`, enlazado con
+  `aria-describedby`); desaparece al soltarlo o al salir del campo.
+- **Comando** (`.command`): caja `--bg-subtle` con borde, el comando en Geist Mono que se corta en
+  cualquier punto antes que desbordar (320 px) y el botón de copiar a la derecha.
 - **Control segmentado** (idioma, tema, dispositivo): grupo con borde y 2 px de aire; el
   segmento elegido lleno de gris con un borde interior de 3:1 y peso 500. Son radios nativos:
   flechas del teclado.
