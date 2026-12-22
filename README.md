@@ -76,12 +76,12 @@ Los pasos:
    conversación, el nombre del sitio y el idioma por defecto de la consola.
 8. Conversá: el asistente arma el brief, vos lo confirmás, elegís una de las propuestas, seguís
    pidiendo cambios y, cuando una versión te convence, la publicás. Hasta entonces el dominio
-   público muestra una página "En construcción".
+   público muestra la página «Sitio en construcción» (ver [Sitio en construcción](#sitio-en-construcción)).
 
 Cómo se comporta el chat (la consola no lo explica en pantalla):
 
 - El modelo y el esfuerzo se eligen en el propio compositor. Tema e idioma están en Ajustes →
-  Apariencia; Ajustes se abre con el engranaje de abajo a la derecha.
+  Apariencia; Ajustes se abre con el engranaje al pie de la barra lateral.
 - La búsqueda web va siempre que el modelo elegido la tenga; no hay opción para apagarla.
 - La conversación se resume sola cuando se acerca al límite de contexto del modelo, para no
   mandar el historial entero en cada turno; no hay botón para hacerlo a mano. Además, la parte fija
@@ -93,6 +93,23 @@ Cómo se comporta el chat (la consola no lo explica en pantalla):
 Usá siempre `https://` para la consola. La imagen corre en modo producción y ahí la cookie de
 sesión lleva `Secure`: por HTTP no se puede mantener la sesión (la única excepción práctica es
 `http://admin.localhost` en Chrome, ver [Desarrollo local](#desarrollo-local)).
+
+### Sitio en construcción
+
+Viene encendido en una instalación nueva (al actualizar una que ya había publicado, queda apagado).
+Se cambia en **Ajustes → Sitio** o en el propio diálogo de **Publicar**; el texto y un segundo
+renglón opcional se editan en Ajustes.
+
+- **Visitantes y buscadores**: cualquier dirección del dominio público responde la página con estado
+  503, `Retry-After: 3600`, `X-Robots-Tag: noindex, nofollow, noarchive` y sin caché. `robots.txt`
+  prohíbe todo; no hay sitemap, archivos ni formularios. Es un pedido a los buscadores y un cierre
+  para todos: el contenido no sale del servidor.
+- **Vos**: **Ver el sitio**, al pie de la barra lateral, abre el sitio en otra pestaña con tu acceso
+  (12 horas en ese navegador). Muestra la versión publicada o, si no hay, el borrador. Cerrar sesión,
+  cambiar la contraseña o recuperar el acceso lo cortan.
+- Si delante hay una CDN que guardó archivos del sitio mientras estaba a la vista, puede seguir
+  entregándolos hasta que venzan: vaciá su caché al encender el modo.
+- Un monitor que mire el dominio público va a ver el 503; usá `/_health`, que responde 200 siempre.
 
 ### DNS
 
@@ -406,7 +423,7 @@ npm run test:e2e          # de punta a punta, con el modelo simulado
 ```
 
 Las pruebas de punta a punta compilan la consola y levantan sus propios servidores en los puertos
-3100 a 3104, cada uno con datos temporales. Ninguna prueba llama a un proveedor real.
+3100 a 3106, cada uno con datos temporales. Ninguna prueba llama a un proveedor real.
 
 ## Límites conocidos
 

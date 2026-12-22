@@ -27,14 +27,17 @@ Muestras (2x, se regeneran con los scripts de `scripts/`, ver cada sección):
   inalcanzable. La instalación pide repetir la contraseña.
 - **Consola** (`routes/Console.tsx`, `ui/Sidebar.tsx`): una **barra lateral** a la izquierda (logo y
   nombre del sitio, que es el `h1`; las cinco secciones con ícono y rótulo: Chat, Versiones,
-  Contenido, Envíos, Archivos; y al pie, en una fila, **Cerrar sesión** a la izquierda y el
+  Contenido, Envíos, Archivos; y al pie, **Ver el sitio** (otra pestaña; aparece con la primera
+  versión) y debajo, en una fila, **Cerrar sesión** a la izquierda y el
   **engranaje de Ajustes** a la derecha: `aria-label` y `title` «Ajustes», y con Ajustes abierto
   `aria-current` con fondo y filete, no solo color). La actual: fondo del color de la
   página, filete y peso 500, con `aria-current`. Se **pliega** a una columna de íconos (botón con
   `aria-expanded`; cada sección con `aria-label` y `title`) y se recuerda en `localStorage`
   (`selfui.sidebar`); plegada, «Cerrar sesión» y el engranaje quedan apilados como íconos con
   `title`. A la derecha, el área principal: una **barra de arriba** de 48 px con deshacer/rehacer,
-  el borrador y **Publicar** (botón primario); los avisos; y la pantalla. No hay barra de abajo.
+  el borrador y **Publicar** (botón primario); los avisos; y la pantalla. La barra de arriba nunca se
+  dibuja vacía: sin versiones (brief, propuestas) no existe y la pantalla empieza arriba de todo; en
+  un teléfono está siempre, con el botón del menú y el nombre. No hay barra de abajo.
 - **Un solo desplazador.** La consola mide exactamente el viewport (`100dvh`, con `100vh` de
   respaldo), `html` y `body` no se desplazan y cada pantalla tiene una sola columna con scroll (más
   lo que se desplaza de por sí: transcripción, código, árbol, tablas, diálogos). La consola, el área
@@ -260,7 +263,9 @@ Muestras a 2x: `content-light.png`, `content-dark.png`, `submissions-light.png`,
 - **Archivos**: solo lectura; el código en un bloque de código. Las imágenes del sitio, sobre un
   damero gris.
 - **Ajustes**: secciones con su título (apariencia, sitio, claves, modelos, historial, cuenta);
-  apariencia se aplica al instante y el resto guarda cada una por su cuenta.
+  apariencia se aplica al instante y el resto guarda cada una por su cuenta. En **Sitio**, «Sitio en
+  construcción» es un control Encendido / Apagado con su texto y segundo renglón
+  (`settings-site-light.png`); el mismo control está en el diálogo de publicar.
 
 ## Responsive
 
@@ -320,8 +325,9 @@ todas las pantallas en los cuatro anchos e imprime la auditoría).
   barra abierta y plegada, también después de llegar al final y seguir girando la rueda: el
   documento no se desplaza nada y hay un solo desplazador vertical no previsto.
 
-## Página pública provisoria
+## Página pública «Sitio en construcción»
 
-`src/server/site/placeholder.html` («Sitio en construcción.»): autocontenida, sin fuentes
-externas (pila del sistema), blanco o negro según `prefers-color-scheme`, el texto en una pill
-centrada con un punto ámbar; responsive con su meta viewport y `100svh`.
+`src/server/site/placeholder.html`: solo el texto de Ajustes (y el segundo renglón, si hay),
+centrado a lo ancho y a lo alto; sin insignia, estado ni adornos. No usa el estilo de la consola:
+pila de fuentes del sistema, claro u oscuro según `prefers-color-scheme`, ningún pedido externo,
+desde 320 px. Muestras: `construction-{320,1280}-{light,dark}.png`.
