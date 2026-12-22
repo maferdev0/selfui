@@ -18,7 +18,8 @@ try {
   await page.screenshot({ path: 'docs/design/install-light.png', fullPage: true })
   await page.getByLabel(/clave de instalación/i).fill(process.env.TEST_INSTALL_TOKEN!)
   await page.getByLabel(/usuario/i).fill('martin')
-  await page.getByLabel(/contraseña/i).fill('una-clave-larga')
+  await page.getByLabel('Contraseña', { exact: true }).fill('una-clave-larga')
+  await page.getByLabel('Repetir contraseña').fill('una-clave-larga')
   await page.getByRole('button', { name: /crear/i }).click()
   await page.getByText(/claves de proveedores/i).waitFor()
   // Una clave guardada sin llamar a ningún proveedor real: solo se simula la respuesta del listado.

@@ -15,9 +15,12 @@ export const E2E_CONTENT_PORT = 3103
 export const E2E_FULL_PORT = 3104
 /** Servidor propio de la prueba responsiva (`responsive.spec.ts`): todas las pantallas a cuatro anchos. */
 export const E2E_RESPONSIVE_PORT = 3105
+/** Servidor propio de la recuperación del acceso (`recovery.spec.ts`): la prueba corre la CLI contra su DATA_DIR. */
+export const E2E_RECOVERY_PORT = 3106
 
 interface Server {
   token: string
+  dataDir: string
   stop: () => Promise<void>
 }
 
@@ -58,6 +61,7 @@ async function startServer(port: number): Promise<Server> {
   }
   return {
     token: readFileSync(tokenFile, 'utf8').trim(),
+    dataDir,
     stop: async () => {
       if (server.exitCode === null) {
         const exited = new Promise((r) => server.once('exit', r))
@@ -72,13 +76,14 @@ async function startServer(port: number): Promise<Server> {
 /** Compila la consola, arranca los servidores y deja sus claves de instalación en el entorno. */
 export default async function globalSetup(): Promise<() => Promise<void>> {
   execFileSync('npx', ['vite', 'build', '--logLevel', 'warn'], { stdio: 'inherit' })
-  const [install, chat, versions, content, full, responsive] = await Promise.all([
+  const [install, chat, versions, content, full, responsive, recovery] = await Promise.all([
     startServer(E2E_PORT),
     startServer(E2E_CHAT_PORT),
     startServer(E2E_VERSIONS_PORT),
     startServer(E2E_CONTENT_PORT),
     startServer(E2E_FULL_PORT),
     startServer(E2E_RESPONSIVE_PORT),
+    startServer(E2E_RECOVERY_PORT),
   ])
   process.env.TEST_INSTALL_TOKEN = install.token
   process.env.TEST_BASE_PORT = String(E2E_PORT)
@@ -92,7 +97,10 @@ export default async function globalSetup(): Promise<() => Promise<void>> {
   process.env.TEST_FULL_PORT = String(E2E_FULL_PORT)
   process.env.TEST_RESPONSIVE_INSTALL_TOKEN = responsive.token
   process.env.TEST_RESPONSIVE_PORT = String(E2E_RESPONSIVE_PORT)
+  process.env.TEST_RECOVERY_INSTALL_TOKEN = recovery.token
+  process.env.TEST_RECOVERY_PORT = String(E2E_RECOVERY_PORT)
+  process.env.TEST_RECOVERY_DATA_DIR = recovery.dataDir
   return async () => {
-    await Promise.all([install.stop(), chat.stop(), versions.stop(), content.stop(), full.stop(), responsive.stop()])
+    await Promise.all([install.stop(), chat.stop(), versions.stop(), content.stop(), full.stop(), responsive.stop(), recovery.stop()])
   }
 }

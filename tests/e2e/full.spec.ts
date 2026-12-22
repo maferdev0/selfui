@@ -66,7 +66,8 @@ test('instalación y puesta en marcha: el asistente abre pidiendo el brief', asy
   await page.goto(`${ADMIN}/`)
   await page.getByLabel(/clave de instalación/i).fill(process.env.TEST_FULL_INSTALL_TOKEN!)
   await page.getByLabel(/usuario/i).fill('martin')
-  await page.getByLabel(/contraseña/i).fill('una-clave-larga')
+  await page.getByLabel('Contraseña', { exact: true }).fill('una-clave-larga')
+  await page.getByLabel('Repetir contraseña').fill('una-clave-larga')
   await page.getByRole('button', { name: /crear/i }).click()
   await expect(page.getByText(/claves de proveedores/i)).toBeVisible()
 

@@ -163,6 +163,8 @@ test('instalación, entrada y puesta en marcha caben en los cuatro anchos', asyn
     const [ctx, p] = await open(browser, size, false)
     await p.goto(`${ADMIN}/`)
     await check(p, size, 'entrada', p.getByRole('button', { name: 'Entrar' }))
+    await p.getByRole('button', { name: 'Olvidé mi contraseña' }).click()
+    await check(p, size, 'recuperar el acceso', p.getByRole('button', { name: 'Guardar y entrar' }))
     await ctx.close()
   }
   await ok('POST', '/api/auth/login', { username: 'martin', password: 'una-clave-larga' })
