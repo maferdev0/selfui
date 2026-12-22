@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
 import { api, type SettingsView } from '../api'
 import { useT } from '../i18n'
-import { ChatIcon, ContentIcon, FilesIcon, GearIcon, InboxIcon, Logo, MenuIcon, VersionsIcon } from '../ui/icons'
+import { ChatIcon, ContentIcon, FilesIcon, InboxIcon, Logo, MenuIcon, VersionsIcon } from '../ui/icons'
 import { Sidebar } from '../ui/Sidebar'
 import { HeaderActions } from '../chat/HeaderActions'
 import { useChat } from '../chat/useChat'
@@ -162,6 +162,7 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
       <Sidebar
         siteName={siteName}
         items={NAV.map(({ screen: s, icon }) => ({ key: s, href: PATHS[s], label: t(`nav.${s}`), icon, current: screen === s, onClick: link(s) }))}
+        settings={{ href: PATHS.settings, label: t('nav.settings'), current: screen === 'settings', onClick: link('settings') }}
         onSignOut={() => void logout()}
         drawerOpen={drawerOpen}
         onCloseDrawer={closeDrawer}
@@ -269,12 +270,6 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
         </Suspense>
       ) : null}
         </div>
-        <footer className="console-foot">
-          <span className="slug-spacer" />
-          <a href={PATHS.settings} className="icon-btn console-gear" aria-label={t('nav.settings')} title={t('nav.settings')} aria-current={screen === 'settings' ? 'page' : undefined} onClick={link('settings')}>
-            <GearIcon size={18} />
-          </a>
-        </footer>
       </div>
       <PublishDialog
         node={publishNode}

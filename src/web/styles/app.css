@@ -712,7 +712,19 @@
   }
 
   /* ══ Consola: barra lateral · (barra de arriba, avisos, pantalla, pie) ════════════════ */
+  /* La consola mide exactamente el viewport y el documento nunca se desplaza: lo único que se
+     desplaza es la columna de cada pantalla (y lo pensado como tal: transcripción, código, árbol…).
+     Sin `position: relative` acá y en las columnas, un `position: absolute` sin ancestro posicionado
+     (los `.sr-only` de una tabla, p. ej.) se ubica contra el documento a la altura donde quedaría en
+     la columna y lo estira: era la segunda barra de Ajustes, que corría todo hacia arriba. */
+  html:has(.console-shell),
+  html:has(.console-shell) body {
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior: none;
+  }
   .console-shell {
+    position: relative;
     display: grid;
     grid-template-columns: auto minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
@@ -722,6 +734,7 @@
     padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
   }
   .console-main {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-width: 0;
@@ -823,6 +836,25 @@
     padding: var(--space-2) var(--space-3) var(--space-3);
     border-top: var(--hairline) solid var(--border);
   }
+  /* Al pie: «Cerrar sesión» a la izquierda y el engranaje de Ajustes a la derecha; plegada, apilados. */
+  .sidebar-foot-row {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+  }
+  .sidebar-foot-row > .sidebar-link {
+    flex: 1;
+    min-width: 0;
+  }
+  .sidebar[data-collapsed] .sidebar-foot-row {
+    flex-direction: column;
+  }
+  /* Ajustes abierto: fondo y filete como la sección actual, no solo color. */
+  .sidebar-gear[aria-current='page'] {
+    background: var(--bg);
+    box-shadow: 0 0 0 var(--hairline) var(--border);
+    color: var(--fg);
+  }
   .sidebar-link {
     display: flex;
     align-items: center;
@@ -911,16 +943,6 @@
     font-weight: var(--weight-semibold);
   }
   /* El h1 es el nombre del sitio en la barra lateral; en el teléfono (cajón cerrado), el de esta barra. */
-  /* Pie: solo el engranaje de Ajustes, abajo a la derecha. */
-  .console-foot {
-    display: flex;
-    align-items: center;
-    min-height: 36px;
-    padding: 2px var(--space-3);
-    border-top: var(--hairline) solid var(--border);
-    background: var(--bg);
-  }
-
   /* Menú contextual (clic derecho en la conversación). */
   .context-menu {
     position: fixed;
@@ -3036,14 +3058,17 @@
     grid-template-columns: minmax(13.5rem, 16rem) minmax(0, 1fr);
   }
   .work-index-col {
+    position: relative;
     min-height: 0;
     overflow: auto;
     padding: var(--space-5) 0;
     border-right: var(--hairline) solid var(--border);
   }
   .work-main {
+    position: relative;
     min-height: 0;
     overflow: auto;
+    overscroll-behavior: contain;
   }
   .work-sheet {
     display: grid;
@@ -3179,6 +3204,7 @@
 
   /* Libro de registro: la tabla de siempre, con desborde horizontal y celdas que no se estiran. */
   .table-scroll {
+    position: relative; /* lo absoluto adentro (los `.sr-only`) queda dentro del desplazador */
     overflow-x: auto;
   }
   .ledger th[scope='row'].mono {

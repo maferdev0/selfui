@@ -102,10 +102,59 @@ export async function audit(page: Page, size: Size): Promise<string[]> {
 
 /** El control principal se puede traer a la vista y entra entero en el viewport. */
 export async function inViewport(page: Page, control: Locator): Promise<string | null> {
+  // `nearest`: el centrado de scrollIntoViewIfNeeded redondea y puede dejar 1 px afuera.
   await control.scrollIntoViewIfNeeded()
+  await control.evaluate((el) => el.scrollIntoView({ block: 'nearest', inline: 'nearest' }))
   const box = await control.boundingBox()
   const vp = page.viewportSize()!
   if (!box) return 'sin caja (no se ve)'
   const fits = box.x >= -1 && box.y >= -1 && box.x + box.width <= vp.width + 1 && box.y + box.height <= vp.height + 1
   return fits ? null : `fuera del viewport: ${Math.round(box.x)},${Math.round(box.y)} ${Math.round(box.width)}×${Math.round(box.height)} en ${vp.width}×${vp.height}`
+}
+
+/** Anchos de la revisión de desplazamiento vertical: además de los cuatro, un escritorio grande. */
+export const SCROLL_SIZES = [{ name: '1920×1080', width: 1920, height: 1080, touch: false, phone: false } as const, ...SIZES]
+
+/**
+ * Desplazamiento vertical dentro de la consola (lista legible, vacía si está bien):
+ * - el documento no se desplaza nada (`scrollingElement.scrollHeight <= innerHeight`), y la
+ *   `.console-shell` tampoco (recorta: si se corrió, algo la desplazó por código);
+ * - un solo desplazador vertical que no sea de los pensados como tales (transcripción, código,
+ *   árbol, tablas, diálogos, listas): la columna principal de la pantalla.
+ */
+export async function verticalScroll(page: Page): Promise<string[]> {
+  await page.evaluate('globalThis.__name ??= (f) => f')
+  return page.evaluate(() => {
+    const out: string[] = []
+    const vh = window.innerHeight
+    const se = document.scrollingElement!
+    const name = (el: Element) => {
+      const cls = typeof el.className === 'string' && el.className.trim() ? `.${el.className.trim().split(/\s+/).join('.')}` : ''
+      return `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ''}${cls}`
+    }
+    if (se.scrollHeight > vh + 1) {
+      const tall = [...document.body.querySelectorAll('*')]
+        .filter((el) => el.getBoundingClientRect().bottom + se.scrollTop > vh + 1 && el.getBoundingClientRect().height > 0)
+        .filter((el) => !el.parentElement || el.parentElement.getBoundingClientRect().bottom + se.scrollTop <= vh + 1)
+        .slice(0, 3)
+        .map(name)
+      out.push(`la página se desplaza a lo alto: ${se.scrollHeight} > ${vh} (${tall.join(', ')})`)
+    }
+    const shell = document.querySelector('.console-shell')
+    if (shell && shell.scrollTop > 0) out.push(`la .console-shell está corrida ${shell.scrollTop} px`)
+    for (const el of document.querySelectorAll('.console-main, .console-screen')) {
+      if (el.scrollTop > 0) out.push(`${name(el)} está corrida ${el.scrollTop} px`)
+    }
+    const INTENDED =
+      'div.transcript, pre, textarea, .file-text, .table-scroll, [role=tree], .versions-tree-col, .versions-side, .dialog-body, .sidebar-nav, .branch-list, .work-index, .compare-pane, .chat-pane, .md-code, .tool-body'
+    const scrollers = [...document.querySelectorAll('.console-shell *')].filter((el) => {
+      const oy = getComputedStyle(el).overflowY
+      if (oy !== 'auto' && oy !== 'scroll') return false
+      const r = el.getBoundingClientRect()
+      if (r.width === 0 || r.height === 0 || el.closest('[hidden], [inert], dialog:not([open])')) return false
+      return el.scrollHeight > el.clientHeight + 1 && !el.matches(INTENDED)
+    })
+    if (scrollers.length > 1) out.push(`más de un desplazador vertical: ${scrollers.map(name).join(', ')}`)
+    return out
+  })
 }

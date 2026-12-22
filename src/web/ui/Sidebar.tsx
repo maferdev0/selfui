@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { useT } from '../i18n'
 import { PHONE, useMedia } from './breakpoints'
-import { Cross, Logo, SidebarIcon, SignOutIcon } from './icons'
+import { Cross, GearIcon, Logo, SidebarIcon, SignOutIcon } from './icons'
 
 const COLLAPSED_KEY = 'selfui.sidebar'
 
@@ -35,17 +35,26 @@ export interface NavItem {
   onClick: (e: MouseEvent<HTMLAnchorElement>) => void
 }
 
+/** El engranaje de Ajustes, al pie junto a «Cerrar sesión». */
+export interface SettingsLink {
+  href: string
+  label: string
+  current: boolean
+  onClick: (e: MouseEvent<HTMLAnchorElement>) => void
+}
+
 const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1"])'
 
 /**
- * Barra lateral de la consola: logo y nombre del sitio, las secciones con ícono y rótulo, y
- * «Cerrar sesión» al pie. En ancho se pliega a una columna de íconos (con `aria-label` y `title`);
+ * Barra lateral de la consola: logo y nombre del sitio, las secciones con ícono y rótulo, y al pie
+ * «Cerrar sesión» con el engranaje de Ajustes a su derecha (plegada, uno sobre otro). En ancho se pliega a una columna de íconos (con `aria-label` y `title`);
  * en un teléfono es un cajón que abre el botón de menú: foco atrapado, Escape o el velo lo cierran
  * y la página no se desplaza detrás.
  */
 export function Sidebar({
   siteName,
   items,
+  settings,
   onSignOut,
   drawerOpen,
   onCloseDrawer,
@@ -53,6 +62,7 @@ export function Sidebar({
 }: {
   siteName: string
   items: NavItem[]
+  settings: SettingsLink
   onSignOut: () => void
   drawerOpen: boolean
   onCloseDrawer: () => void
@@ -157,12 +167,24 @@ export function Sidebar({
           ))}
         </nav>
         <div className="sidebar-foot">
-          <button type="button" className="sidebar-link" aria-label={collapsed ? t('nav.signOut') : undefined} title={collapsed ? t('nav.signOut') : undefined} onClick={onSignOut}>
-            <span className="sidebar-icon">
-              <SignOutIcon />
-            </span>
-            <span className="sidebar-label">{t('nav.signOut')}</span>
-          </button>
+          <div className="sidebar-foot-row">
+            <button type="button" className="sidebar-link" aria-label={collapsed ? t('nav.signOut') : undefined} title={collapsed ? t('nav.signOut') : undefined} onClick={onSignOut}>
+              <span className="sidebar-icon">
+                <SignOutIcon />
+              </span>
+              <span className="sidebar-label">{t('nav.signOut')}</span>
+            </button>
+            <a
+              href={settings.href}
+              className="icon-btn sidebar-gear"
+              aria-label={settings.label}
+              title={settings.label}
+              aria-current={settings.current ? 'page' : undefined}
+              onClick={settings.onClick}
+            >
+              <GearIcon size={18} />
+            </a>
+          </div>
         </div>
       </aside>
     </>

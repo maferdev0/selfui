@@ -82,7 +82,7 @@ test('antes de entrar, el idioma y el tema siguen al navegador, sin selector', a
 
 test('tema e idioma se eligen en Ajustes y se recuerdan', async () => {
   await page.goto(`${ADMIN}/`)
-  // Ni tema ni idioma en la barra de abajo: solo el engranaje de Ajustes.
+  // Ni tema ni idioma fuera de Ajustes: el engranaje está al pie de la barra lateral.
   await expect(page.getByRole('radio', { name: 'Oscuro' })).toHaveCount(0)
   await page.getByRole('link', { name: 'Ajustes' }).click()
   await expect(page).toHaveURL(`${ADMIN}/settings`)

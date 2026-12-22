@@ -1,5 +1,5 @@
 import { test, expect, type Browser, type BrowserContext, type Locator, type Page } from '@playwright/test'
-import { audit, contextFor, inViewport, SIZES, type Size } from './audit.js'
+import { audit, contextFor, inViewport, SCROLL_SIZES, SIZES, verticalScroll, type Size } from './audit.js'
 
 /**
  * La consola es responsiva: cada pantalla a 320, 390, 768 y 1280 px de ancho, sin desplazamiento
@@ -227,14 +227,17 @@ test('cada pantalla de la consola cabe en los cuatro anchos', async ({ browser }
       await check(p, size, s.name, s.primary(p))
     }
     // La navegación: las cinco secciones de la barra lateral (en un teléfono, en el cajón que abre el
-    // menú) y el engranaje de Ajustes abajo a la derecha.
+    // menú) y, al pie, «Cerrar sesión» con el engranaje de Ajustes en la misma fila. No hay barra de abajo.
     await p.goto(`${ADMIN}/`)
-    const gear = p.getByRole('link', { name: 'Ajustes' })
-    expect(await inViewport(p, gear), `engranaje @ ${size.name}`).toBeNull()
-    const box = (await gear.boundingBox())!
-    expect(box.x + box.width, `engranaje a la derecha @ ${size.name}`).toBeGreaterThan(size.width - 60)
-    expect(box.y + box.height, `engranaje abajo @ ${size.name}`).toBeGreaterThan(size.height - 60)
+    await expect(p.locator('footer')).toHaveCount(0)
     if (size.phone) await p.getByRole('button', { name: 'Abrir menú' }).click()
+    const sidebar = p.locator('#console-sidebar')
+    const gear = sidebar.getByRole('link', { name: 'Ajustes' })
+    expect(await inViewport(p, gear), `engranaje @ ${size.name}`).toBeNull()
+    const g = (await gear.boundingBox())!
+    const so = (await sidebar.getByRole('button', { name: 'Cerrar sesión' }).boundingBox())!
+    expect(Math.abs(g.y + g.height / 2 - (so.y + so.height / 2)), `engranaje en la fila de Cerrar sesión @ ${size.name}`).toBeLessThan(4)
+    expect(g.x, `engranaje a la derecha de Cerrar sesión @ ${size.name}`).toBeGreaterThan(so.x)
     const links = p.getByRole('navigation', { name: 'Secciones' }).getByRole('link')
     await expect(links).toHaveCount(5)
     for (const link of await links.all()) expect(await inViewport(p, link), `${await link.textContent()} @ ${size.name}`).toBeNull()
@@ -245,6 +248,49 @@ test('cada pantalla de la consola cabe en los cuatro anchos', async ({ browser }
     if (size.phone) await expect(p.getByRole('navigation', { name: 'Secciones' })).toBeHidden()
     await ctx.close()
   }
+})
+
+test('un solo desplazador vertical y la página quieta, en cada pantalla, con la barra lateral abierta y plegada', async ({ browser }) => {
+  test.setTimeout(240_000)
+  const screens = ['/', '/versions', '/content', '/submissions', '/files', '/settings']
+  const problems: string[] = []
+  for (const size of SCROLL_SIZES) {
+    for (const collapsed of size.phone ? [false] : [false, true]) {
+      const ctx = await browser.newContext({ ...contextFor(size as Size), storageState: await base.storageState() })
+      if (collapsed) await ctx.addInitScript(() => localStorage.setItem('selfui.sidebar', 'collapsed'))
+      const p = await ctx.newPage()
+      if (collapsed) {
+        await p.goto(`${ADMIN}/settings`)
+        const rail = (await p.locator('#console-sidebar').boundingBox())!
+        const gear = p.locator('#console-sidebar').getByRole('link', { name: 'Ajustes' })
+        await expect(gear).toHaveAttribute('aria-current', 'page')
+        await expect(gear).toHaveAttribute('title', 'Ajustes')
+        for (const b of [(await gear.boundingBox())!, (await p.getByRole('button', { name: 'Cerrar sesión' }).boundingBox())!]) {
+          expect(b.x >= rail.x && b.x + b.width <= rail.x + rail.width + 0.5, `${size.name}: el pie entra en la barra plegada`).toBe(true)
+        }
+      }
+      for (const path of screens) {
+        await p.goto(`${ADMIN}${path}`)
+        await expect(p.locator('.console-main')).toBeVisible()
+        await expect(p.getByRole('status').filter({ hasText: /Cargando/ })).toHaveCount(0)
+        await p.waitForTimeout(150)
+        const where = `${path} @ ${size.name}${collapsed ? ' plegada' : ''}`
+        problems.push(...(await verticalScroll(p)).map((x) => `${where}: ${x}`))
+        // Llegar al final del contenido y seguir girando la rueda: nada más se mueve.
+        const main = p.locator('.work-main:visible, div.transcript:visible').first()
+        if (await main.count()) {
+          await main.evaluate((el) => el.scrollTo(0, el.scrollHeight))
+          const b = (await main.boundingBox())!
+          await p.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+          for (let i = 0; i < 4; i++) await p.mouse.wheel(0, 800)
+          await p.waitForTimeout(100)
+          problems.push(...(await verticalScroll(p)).map((x) => `${where} (al final): ${x}`))
+        }
+      }
+      await ctx.close()
+    }
+  }
+  expect(problems).toEqual([])
 })
 
 test('la auditoría muerde: algo demasiado ancho dentro de una columna con scroll se marca', async ({ browser }) => {
@@ -268,6 +314,18 @@ test('la auditoría muerde: algo demasiado ancho dentro de una columna con scrol
     ;(el as HTMLElement).style.width = '900px'
   })
   expect((await audit(p, size)).some((x) => x.startsWith('la columna se desplaza a lo ancho: '))).toBe(true)
+  // Lo vertical también: ir a una sección de Ajustes desde el índice no corre la página…
+  await p.goto(`${ADMIN}/settings`)
+  await p.getByRole('button', { name: 'Cuenta' }).click()
+  await p.waitForTimeout(300)
+  expect(await verticalScroll(p)).toEqual([])
+  // …y algo absoluto sin ancestro posicionado (lo que estiraba el documento) se marca.
+  await p.evaluate(() => {
+    const el = document.createElement('span')
+    el.style.cssText = 'position:absolute;top:3000px;left:0;width:1px;height:1px'
+    document.body.appendChild(el)
+  })
+  expect((await verticalScroll(p)).some((x) => x.startsWith('la página se desplaza a lo alto'))).toBe(true)
   await ctx.close()
 })
 

@@ -173,14 +173,19 @@ describe('Sidebar', () => {
   const phone = (matches: boolean) =>
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: matches && q.includes('640'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
 
-  function Shell({ initial = false }: { initial?: boolean }) {
+  function Shell({ initial = false, settingsCurrent = false }: { initial?: boolean; settingsCurrent?: boolean }) {
     const [open, setOpen] = useState(initial)
     return (
       <>
         <button type="button" id="menu-toggle" onClick={() => setOpen(true)}>
           menú
         </button>
-        <Sidebar siteName="Taller" items={items()} onSignOut={() => {}} drawerOpen={open} onCloseDrawer={() => setOpen(false)} menuButtonId="menu-toggle" />
+        <Sidebar
+          siteName="Taller"
+          items={items()}
+          settings={{ href: '/settings', label: 'Ajustes', current: settingsCurrent, onClick: (e) => e.preventDefault() }}
+          onSignOut={() => {}}
+          drawerOpen={open} onCloseDrawer={() => setOpen(false)} menuButtonId="menu-toggle" />
       </>
     )
   }
@@ -236,6 +241,24 @@ describe('Sidebar', () => {
     expect(aside.dataset.drawer).toBe('closed')
     expect(document.body.style.overflow).toBe('')
     expect(document.activeElement).toBe($('#menu-toggle'))
+  })
+
+  it('el engranaje de Ajustes está al pie, en la misma fila que «Cerrar sesión»; marcado cuando es la pantalla actual', () => {
+    phone(false)
+    render(<Shell settingsCurrent />)
+    const foot = $('.sidebar-foot')!
+    const gear = foot.querySelector<HTMLAnchorElement>('a[aria-label="Ajustes"]')!
+    expect(gear).toBeTruthy()
+    expect(gear.getAttribute('href')).toBe('/settings')
+    expect(gear.getAttribute('title')).toBe('Ajustes')
+    expect(gear.getAttribute('aria-current')).toBe('page')
+    const signOut = [...foot.querySelectorAll('button')].find((b) => b.textContent === 'Cerrar sesión')!
+    // La misma fila: comparten el contenedor.
+    expect(gear.parentElement).toBe(signOut.parentElement)
+    expect(foot.querySelector('.sidebar-foot-row')).toBe(gear.parentElement)
+    act(() => root!.unmount())
+    render(<Shell />)
+    expect($('a[aria-label="Ajustes"]')!.hasAttribute('aria-current')).toBe(false)
   })
 
   it('el velo cierra el cajón', () => {
