@@ -7,6 +7,7 @@ import { z } from 'zod'
 import type { Deps } from '../app.js'
 import type { Config } from '../config.js'
 import { hasUser, verifyInstallToken } from './install.js'
+import { deleteRecoveryKey, verifyRecoveryKey } from './recovery.js'
 import { RateLimiter } from './ratelimit.js'
 import {
   sessionCookieName,
@@ -29,6 +30,13 @@ const credentials = z.object({
 const passwordBody = z.object({ current: z.string().max(1024), next: newPassword })
 const installBody = credentials.extend({ token: z.string().min(1).max(256) })
 const loginBody = z.object({ username: z.string().max(64), password: z.string().max(1024) })
+const recoverBody = z.object({ key: z.string().min(1).max(256), password: newPassword })
+
+/**
+ * Forma de comparar usuarios al entrar: sin espacios alrededor, en NFC y sin distinguir mayúsculas
+ * (también fuera del ASCII: `Íñigo` = `íñigo`). No pliega tildes: `martín` ≠ `martin`.
+ */
+export const usernameKey = (s: string) => s.trim().normalize('NFC').toLowerCase()
 
 /**
  * IP del cliente para los límites de intentos. `X-Forwarded-For` lo arma cada proxy agregando a la
@@ -87,6 +95,13 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
   const cookieName = sessionCookieName(config.production)
   let dummyHash: Promise<string> | null = null // para igualar tiempos con usuario inexistente
 
+  /** 429 con `Retry-After` (y `retryAfter` en el cuerpo, en segundos), para decir cuándo reintentar. */
+  const tooMany = (c: Context, key: string) => {
+    const retryAfter = Math.max(1, Math.ceil(limiter.retryAfterMs(key) / 1000))
+    c.header('Retry-After', String(retryAfter))
+    return c.json({ error: 'too many attempts', retryAfter }, 429)
+  }
+
   const startSession = (c: Context, userId: number) => {
     setCookie(c, cookieName, createSession(db, userId), {
       httpOnly: true,
@@ -107,7 +122,8 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
   )
 
   routes.post('/api/auth/install', async (c) => {
-    if (!limiter.hit(`install:${clientIp(c, config.trustProxyHops)}`)) return c.json({ error: 'too many attempts' }, 429)
+    const limitKey = `install:${clientIp(c, config.trustProxyHops)}`
+    if (!limiter.hit(limitKey)) return tooMany(c, limitKey)
     if (hasUser(db)) return c.json({ error: 'already installed' }, 409)
     const body = installBody.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: 'invalid input' }, 400)
@@ -122,24 +138,57 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
       return Number(r.lastInsertRowid)
     })()
     if (userId === null) return c.json({ error: 'already installed' }, 409)
-    limiter.reset(`install:${clientIp(c, config.trustProxyHops)}`)
+    limiter.reset(limitKey)
     startSession(c, userId)
     return c.json({ ok: true })
   })
 
   routes.post('/api/auth/login', async (c) => {
-    if (!limiter.hit(`login:${clientIp(c, config.trustProxyHops)}`)) return c.json({ error: 'too many attempts' }, 429)
+    const limitKey = `login:${clientIp(c, config.trustProxyHops)}`
+    if (!limiter.hit(limitKey)) return tooMany(c, limitKey)
     const body = loginBody.safeParse(await c.req.json().catch(() => null))
     if (!body.success) return c.json({ error: 'invalid input' }, 400)
-    const row = db
-      .prepare('SELECT id, password_hash AS passwordHash FROM users WHERE username = ?')
-      .get(body.data.username.trim()) as { id: number; passwordHash: string } | undefined
+    // Hay un solo usuario: se compara en JS para no distinguir mayúsculas también fuera del ASCII.
+    const wanted = usernameKey(body.data.username)
+    const users = db.prepare('SELECT id, username, password_hash AS passwordHash FROM users').all() as { id: number; username: string; passwordHash: string }[]
+    const row = users.find((u) => usernameKey(u.username) === wanted)
     dummyHash ??= hash('selfui-dummy-password')
     const ok = await verify(row?.passwordHash ?? (await dummyHash), body.data.password).catch(() => false)
     if (!row || !ok) return c.json({ error: 'invalid credentials' }, 401)
-    limiter.reset(`login:${clientIp(c, config.trustProxyHops)}`)
+    limiter.reset(limitKey)
     startSession(c, row.id)
     return c.json({ ok: true })
+  })
+
+  /**
+   * Recuperar el acceso con la clave que genera quien tiene el servidor (CLI o `SELFUI_RECOVERY`).
+   * Cupo propio por IP. La misma respuesta (401) sin usuario, sin clave pendiente, vencida o
+   * incorrecta. Con la clave: contraseña nueva, clave consumida, TODAS las sesiones cerradas, el
+   * límite del acceso de este cliente liberado y una sesión nueva. Devuelve el nombre de usuario.
+   */
+  routes.post('/api/auth/recover', async (c) => {
+    const ip = clientIp(c, config.trustProxyHops)
+    const limitKey = `recover:${ip}`
+    if (!limiter.hit(limitKey)) return tooMany(c, limitKey)
+    const body = recoverBody.safeParse(await c.req.json().catch(() => null))
+    if (!body.success) return c.json({ error: 'invalid input' }, 400)
+    if (!verifyRecoveryKey(db, body.data.key)) return c.json({ error: 'invalid key' }, 401)
+    const passwordHash = await hash(body.data.password)
+    // Se vuelve a comprobar dentro de la transacción: dos pedidos con la misma clave no la usan dos veces.
+    const user = db.transaction(() => {
+      if (!verifyRecoveryKey(db, body.data.key)) return null
+      const u = db.prepare('SELECT id, username FROM users ORDER BY id LIMIT 1').get() as { id: number; username: string } | undefined
+      if (!u) return null
+      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, u.id)
+      deleteRecoveryKey(db)
+      db.prepare('DELETE FROM sessions').run()
+      return u
+    })()
+    if (!user) return c.json({ error: 'invalid key' }, 401)
+    limiter.reset(limitKey)
+    limiter.reset(`login:${ip}`)
+    startSession(c, user.id)
+    return c.json({ ok: true, username: user.username })
   })
 
   routes.post('/api/auth/logout', (c) => {

@@ -31,6 +31,17 @@ export class RateLimiter {
     return allowed
   }
 
+  /**
+   * Cuánto falta (ms) para que la clave tenga un intento libre: 0 si ya lo tiene. La ventana es
+   * deslizante y los intentos rechazados no se anotan, así que insistir no alarga la espera.
+   */
+  retryAfterMs(key: string): number {
+    const t = this.now()
+    const recent = (this.hits.get(key) ?? []).filter((x) => t - x < this.windowMs)
+    if (recent.length < this.max) return 0
+    return recent[recent.length - this.max]! + this.windowMs - t
+  }
+
   /** Olvida los intentos de una clave (p. ej. tras un login correcto). */
   reset(key: string): void {
     this.hits.delete(key)
