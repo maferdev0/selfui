@@ -7,6 +7,7 @@ import { Choice, PasswordField, TextField } from '../ui/Field'
 import { Notice } from '../ui/Notice'
 import { Section } from '../ui/Sheet'
 import { Stamp } from '../ui/Stamp'
+import { ConstructionChoice } from '../ui/ConstructionChoice'
 import { useTheme, type ThemeChoice } from '../ui/theme'
 import { WorkIndex, WorkScreen } from '../ui/Work'
 import { ProviderTable } from './Setup'
@@ -162,17 +163,24 @@ function SiteSection({ settings, patch }: { settings: SettingsView; patch: Patch
   const t = useT()
   const [siteName, setSiteName] = useState(settings.siteName)
   const [locale, setLocale] = useState<Locale>(settings.locale)
+  const [construction, setConstruction] = useState(settings.construction)
+  const [text, setText] = useState(settings.constructionText)
+  const [note, setNote] = useState(settings.constructionNote)
   const [error, setError] = useState<string | null>(null)
+  const [textError, setTextError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [saved, setSaved] = useState(false)
   async function save(e: FormEvent) {
     e.preventDefault()
-    if (siteName.trim() === '') return setError(t('setup.error.siteName'))
-    setBusy(true)
     setSaved(false)
+    const noName = siteName.trim() === ''
+    const noText = text.trim() === ''
+    setError(noName ? t('setup.error.siteName') : null)
+    setTextError(noText ? t('construction.error.text') : null)
+    if (noName || noText) return
+    setBusy(true)
     try {
-      await patch({ siteName: siteName.trim(), locale })
-      setError(null)
+      await patch({ siteName: siteName.trim(), locale, construction, constructionText: text.trim(), constructionNote: note.trim() })
       setSaved(true)
     } catch (err) {
       setError(t('settings.error.save', { code: errorCode(err) }))
@@ -194,6 +202,9 @@ function SiteSection({ settings, patch }: { settings: SettingsView; patch: Patch
             { value: 'en', label: t('locale.en') },
           ]}
         />
+        <ConstructionChoice value={construction} onChange={setConstruction} name="settings-construction" />
+        <TextField label={t('construction.text')} error={textError} value={text} maxLength={120} onChange={(e) => setText(e.target.value)} />
+        <TextField label={t('construction.note')} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
         <div className="flex items-center gap-4">
           <Button type="submit" variant="secondary" busy={busy}>
             {t('settings.save')}

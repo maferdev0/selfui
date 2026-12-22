@@ -8,7 +8,10 @@ import { ContextMenu, type MenuItem } from '../../src/web/ui/ContextMenu'
 import { Sidebar, type NavItem } from '../../src/web/ui/Sidebar'
 import { Composer, useUploads, type Uploads } from '../../src/web/chat/Composer'
 import type { Models } from '../../src/web/chat/ModelPicker'
-import { AppearanceSection } from '../../src/web/routes/Settings'
+import { AppearanceSection, Settings } from '../../src/web/routes/Settings'
+import { PublishDialog } from '../../src/web/versions/dialogs'
+import type { VersionNode } from '../../src/web/versions/useVersions'
+import { openSite } from '../../src/web/openSite'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -173,7 +176,7 @@ describe('Sidebar', () => {
   const phone = (matches: boolean) =>
     vi.stubGlobal('matchMedia', (q: string) => ({ matches: matches && q.includes('640'), media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} }))
 
-  function Shell({ initial = false, settingsCurrent = false }: { initial?: boolean; settingsCurrent?: boolean }) {
+  function Shell({ initial = false, settingsCurrent = false, onViewSite = null }: { initial?: boolean; settingsCurrent?: boolean; onViewSite?: (() => void) | null }) {
     const [open, setOpen] = useState(initial)
     return (
       <>
@@ -184,11 +187,24 @@ describe('Sidebar', () => {
           siteName="Taller"
           items={items()}
           settings={{ href: '/settings', label: 'Ajustes', current: settingsCurrent, onClick: (e) => e.preventDefault() }}
+          onViewSite={onViewSite}
           onSignOut={() => {}}
           drawerOpen={open} onCloseDrawer={() => setOpen(false)} menuButtonId="menu-toggle" />
       </>
     )
   }
+
+  it('«Ver el sitio» al pie, solo si hay algo que ver', () => {
+    phone(false)
+    const view = vi.fn()
+    render(<Shell onViewSite={view} />)
+    const button = $$('.sidebar-foot button').find((b) => b.textContent === 'Ver el sitio')!
+    click(button)
+    expect(view).toHaveBeenCalledTimes(1)
+    act(() => root!.unmount())
+    render(<Shell />)
+    expect($('.sidebar-foot')!.textContent).not.toContain('Ver el sitio')
+  })
 
   it('cinco secciones con la actual marcada y «Cerrar sesión» al pie', () => {
     phone(false)
@@ -352,5 +368,90 @@ describe('Ajustes: apariencia', () => {
     expect(browserLocale()).toBe('es')
     vi.stubGlobal('navigator', { ...navigator, language: 'de-DE', languages: ['de-DE'] })
     expect(browserLocale()).toBe('en')
+  })
+})
+
+const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } })
+
+describe('openSite', () => {
+  const tab = () => ({ opener: {} as unknown, location: { replace: vi.fn() }, close: vi.fn() })
+  const at = (href: string) => (window as unknown as { happyDOM: { setURL: (u: string) => void } }).happyDOM.setURL(href)
+  afterEach(() => at('about:blank'))
+
+  it('abre /_owner en el host del sitio con el esquema y el puerto de la consola, sin opener', async () => {
+    const fetchMock = vi.fn(async () => json({ token: '1.a.b', host: 'localhost' }))
+    vi.stubGlobal('fetch', fetchMock)
+    const t = tab()
+    vi.spyOn(window, 'open').mockReturnValue(t as unknown as Window)
+    at('http://admin.localhost:3000/settings')
+    expect(await openSite()).toBe(true)
+    expect(fetchMock).toHaveBeenCalledWith('/api/owner-link', expect.objectContaining({ method: 'POST' }))
+    expect(t.location.replace).toHaveBeenCalledWith('http://localhost:3000/_owner?t=1.a.b')
+    expect(t.opener).toBeNull()
+    vi.stubGlobal('fetch', vi.fn(async () => json({ token: '1.a.b', host: 'mafer.dev' })))
+    at('https://admin.mafer.dev/')
+    await openSite()
+    expect(t.location.replace).toHaveBeenLastCalledWith('https://mafer.dev/_owner?t=1.a.b')
+  })
+
+  it('si el servidor lo rechaza, cierra la pestaña y devuelve false', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => json({ error: 'x' }, 500)))
+    const t = tab()
+    vi.spyOn(window, 'open').mockReturnValue(t as unknown as Window)
+    expect(await openSite()).toBe(false)
+    expect(t.close).toHaveBeenCalled()
+    expect(t.location.replace).not.toHaveBeenCalled()
+  })
+})
+
+describe('Sitio en construcción', () => {
+  const radio = (label: string) => $$('label').find((l) => l.textContent === label && l.querySelector('input[name*="construction"]'))!.querySelector('input')!
+  const button = (text: string) => $$('button').find((b) => b.textContent === text)!
+
+  it('el diálogo de publicar muestra el modo actual y entrega el elegido', async () => {
+    const node = { id: 'abcdef12', summary: 'Portada', createdAt: 1, hasErrors: false } as VersionNode
+    const onConfirm = vi.fn(async () => {})
+    render(<PublishDialog node={node} published={null} construction={true} error={null} onClose={() => {}} onConfirm={onConfirm} />)
+    expect(radio('Encendido').checked).toBe(true)
+    expect($('dialog')!.textContent).not.toContain('queda en línea')
+    click(radio('Apagado'))
+    expect($('dialog')!.textContent).toContain('queda en línea')
+    await act(async () => button('Publicar ahora').click())
+    expect(onConfirm).toHaveBeenCalledWith(false)
+  })
+
+  it('en Ajustes → Sitio se cambia el modo y los textos; un texto vacío no se manda', async () => {
+    let settings = { siteName: 'Taller', locale: 'es', currentModel: 'fake:basic', historyDepth: 10, maxBranches: 20, maxForkDepth: 10, modelOverrides: {}, construction: true, constructionText: 'Sitio en construcción', constructionNote: '' }
+    const patches: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== '/api/settings') return json(url.startsWith('/api/models') ? { models: [], hidden: [], current: null } : [])
+      if (init?.method === 'PATCH') {
+        patches.push(JSON.parse(String(init.body)))
+        settings = { ...settings, ...(patches.at(-1) as object) }
+      }
+      return json(settings)
+    }))
+    render(<Settings focus={null} onSaved={() => {}} />)
+    await flush()
+    expect(radio('Encendido').checked).toBe(true)
+    const form = radio('Encendido').closest('form')!
+    const field = (label: string) => [...form.querySelectorAll('label')].find((l) => l.textContent === label)!.control as HTMLInputElement
+    const type = (el: HTMLInputElement, v: string) =>
+      act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(el, v)
+        el.dispatchEvent(new Event('input', { bubbles: true }))
+      })
+    expect(field('Texto').maxLength).toBe(120)
+    expect(field('Segundo renglón (opcional)').maxLength).toBe(200)
+    type(field('Texto'), '  ')
+    await act(async () => void form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    expect(patches).toEqual([])
+    expect(field('Texto').getAttribute('aria-invalid')).toBe('true')
+    type(field('Texto'), 'Volvemos pronto')
+    type(field('Segundo renglón (opcional)'), 'En marzo')
+    click(radio('Apagado'))
+    await act(async () => void form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await flush()
+    expect(patches).toEqual([{ siteName: 'Taller', locale: 'es', construction: false, constructionText: 'Volvemos pronto', constructionNote: 'En marzo' }])
   })
 })

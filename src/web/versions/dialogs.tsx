@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from 'react'
 import { useLocale, useT } from '../i18n'
 import { Button } from '../ui/Button'
+import { ConstructionChoice } from '../ui/ConstructionChoice'
 import { Dialog } from '../ui/Dialog'
 import { Stamp } from '../ui/Stamp'
 import { liveBranches } from './layout'
@@ -30,10 +31,24 @@ function VersionLine({ node }: { node: VersionNode }) {
   )
 }
 
-/** Confirmación antes de publicar: dice qué queda en línea y qué reemplaza. */
-export function PublishDialog({ node, published, error, onClose, onConfirm }: { node: VersionNode | null; published: VersionNode | null; error: string | null; onClose: () => void; onConfirm: () => Promise<void> }) {
+interface PublishDialogProps {
+  node: VersionNode | null
+  published: VersionNode | null
+  /** «Sitio en construcción» está encendido ahora. */
+  construction: boolean
+  error: string | null
+  onClose: () => void
+  /** `construction`: cómo queda el modo al publicar. */
+  onConfirm: (construction: boolean) => Promise<void>
+}
+
+/** Confirmación antes de publicar: qué se publica, qué reemplaza y si los visitantes van a verlo. */
+export function PublishDialog({ node, published, construction, error, onClose, onConfirm }: PublishDialogProps) {
   const t = useT()
   const [busy, setBusy] = useState(false)
+  const [mode, setMode] = useState(construction)
+  // Al abrir (y si cambia mientras está abierto) vale el modo guardado; cancelar no cambia nada.
+  useEffect(() => setMode(construction), [node?.id, construction])
   return (
     <Dialog
       open={node !== null}
@@ -50,7 +65,7 @@ export function PublishDialog({ node, published, error, onClose, onConfirm }: { 
             disabled={!node || node.hasErrors}
             onClick={async () => {
               setBusy(true)
-              await onConfirm()
+              await onConfirm(mode)
               setBusy(false)
             }}
           >
@@ -61,7 +76,7 @@ export function PublishDialog({ node, published, error, onClose, onConfirm }: { 
     >
       {node ? (
         <div className="grid gap-3">
-          <p>{t('versions.publish.goesLive')}</p>
+          {mode ? null : <p>{t('versions.publish.goesLive')}</p>}
           <p className="dialog-proof">
             <Stamp tone="published">{t('versions.mark.published')}</Stamp>
             <VersionLine node={node} />
@@ -73,6 +88,7 @@ export function PublishDialog({ node, published, error, onClose, onConfirm }: { 
           ) : !published ? (
             <p className="meta">{t('versions.publish.first')}</p>
           ) : null}
+          <ConstructionChoice value={mode} onChange={setMode} name="publish-construction" />
           <DialogError error={error} />
         </div>
       ) : null}

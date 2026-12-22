@@ -176,10 +176,50 @@ test('instalación, entrada y puesta en marcha caben en los cuatro anchos', asyn
   }
 })
 
+/**
+ * Todavía sin versiones: la barra de arriba no tiene acciones, así que no existe y la pantalla
+ * empieza arriba de todo (en un teléfono lleva el menú y el nombre). Y a cualquier alto la consola mide
+ * justo el viewport: la última fila de la barra lateral y la del mensaje se ven enteras.
+ */
+async function shellFits(browser: Browser, stage: string) {
+  const problems: string[] = []
+  const sizes = [[1880, 880], [1440, 900], [1366, 768], [1280, 600], [768, 700], [390, 600]] as const
+  for (const [width, height] of sizes) {
+    const ctx = await browser.newContext({ viewport: { width, height }, locale: 'es-UY', storageState: await base.storageState() })
+    const p = await ctx.newPage()
+    for (const path of ['/', '/versions', '/content', '/submissions', '/files', '/settings']) {
+      await p.goto(`${ADMIN}${path}`)
+      await expect(p.locator('.console-main')).toBeVisible()
+      await expect(p.getByRole('status').filter({ hasText: /Cargando/ })).toHaveCount(0)
+      const where = `${stage} ${path} @ ${width}×${height}`
+      problems.push(...(await verticalScroll(p)).map((x) => `${where}: ${x}`))
+      const phone = width <= 640
+      const bars = await p.locator('.console-top').count()
+      if (bars !== (phone ? 1 : 0)) problems.push(`${where}: ${bars} barras de arriba`)
+      const y = (await p.locator('.console-screen').boundingBox())!.y
+      if (!phone && y > 0.5) problems.push(`${where}: la pantalla empieza en ${y}`)
+      if (phone && !(await p.locator('.console-top').getByRole('button', { name: 'Abrir menú' }).isVisible())) problems.push(`${where}: barra sin menú`)
+    }
+    await ctx.close()
+  }
+  expect(problems).toEqual([])
+}
+
+test('la página en construcción cabe en los cuatro anchos', async ({ browser }) => {
+  await ok('PATCH', '/api/settings', { construction: true, constructionNote: 'Volvemos en marzo.' })
+  for (const size of SIZES) {
+    const [ctx, p] = await open(browser, size, false)
+    await p.goto(`${SITE}/`)
+    await check(p, size, 'en construcción', p.getByRole('heading', { name: 'Sitio en construcción' }))
+    expect(await verticalScroll(p), size.name).toEqual([])
+    await ctx.close()
+  }
+})
+
 test('chat en brief y en propuestas, con la conversación primero en angosto', async ({ browser }) => {
   test.setTimeout(90_000)
   await ok('PUT', '/api/models/current', { ref: 'fake:basic', effort: 'medium' })
-  await ok('PATCH', '/api/settings', { siteName: 'Estudio Barrios, arquitectura y paisaje', locale: 'es' })
+  await ok('PATCH', '/api/settings', { siteName: 'Estudio Barrios, arquitectura y paisaje', locale: 'es', construction: false })
   await script([{ text: 'Hola, soy el asistente de este sitio. ¿Para quién es?' }])
   await ok('POST', '/api/chat/start')
   await script([{ tool: 'save_brief', input: { audience: 'Clientes del estudio', goal: 'Mostrar las obras con fotos grandes', references: ['estudio.example', 'otra-referencia-con-un-nombre-largo.example'], tone: 'Sobrio' } }, { text: 'Armé el brief, revisalo.' }])
@@ -190,6 +230,7 @@ test('chat en brief y en propuestas, con la conversación primero en angosto', a
     await check(p, size, 'chat: brief', p.getByRole('button', { name: 'Está bien' }))
     await ctx.close()
   }
+  await shellFits(browser, 'brief')
   await ok('POST', '/api/chat/brief/confirm')
   await script([proposal('Obras'), proposal('Taller'), { text: 'Dos direcciones.' }])
   await ok('POST', '/api/chat/send', { text: 'Propuestas', attachmentIds: [] })
@@ -201,6 +242,7 @@ test('chat en brief y en propuestas, con la conversación primero en angosto', a
     await check(p, size, 'chat: propuestas', p.getByRole('button', { name: 'Usar esta' }).first())
     await ctx.close()
   }
+  await shellFits(browser, 'propuestas')
 })
 
 test('cada pantalla de la consola cabe en los cuatro anchos', async ({ browser }) => {
@@ -314,6 +356,13 @@ test('la auditoría muerde: algo demasiado ancho dentro de una columna con scrol
     ;(el as HTMLElement).style.width = '900px'
   })
   expect((await audit(p, size)).some((x) => x.startsWith('la columna se desplaza a lo ancho: '))).toBe(true)
+  // Una barra de arriba sin nada a la vista, y una consola más alta que la ventana.
+  await p.locator('.console-top > *').evaluateAll((els) => els.forEach((el) => ((el as HTMLElement).style.display = 'none')))
+  expect(await audit(p, size)).toContain('la barra de arriba está vacía')
+  await p.locator('.console-shell').evaluate((el) => ((el as HTMLElement).style.height = 'calc(100dvh + 40px)'))
+  const tall = await verticalScroll(p)
+  expect(tall.some((x) => x.startsWith('la .console-shell no mide el viewport'))).toBe(true)
+  expect(tall.some((x) => x.includes('queda cortada abajo'))).toBe(true)
   // Lo vertical también: ir a una sección de Ajustes desde el índice no corre la página…
   await p.goto(`${ADMIN}/settings`)
   await p.getByRole('button', { name: 'Cuenta' }).click()

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type ReactNode } from 'react'
 import { useT } from '../i18n'
 import { PHONE, useMedia } from './breakpoints'
-import { Cross, GearIcon, Logo, SidebarIcon, SignOutIcon } from './icons'
+import { Cross, ExternalIcon, GearIcon, Logo, SidebarIcon, SignOutIcon } from './icons'
 
 const COLLAPSED_KEY = 'selfui.sidebar'
 
@@ -47,7 +47,7 @@ const FOCUSABLE = 'a[href], button:not([disabled]), [tabindex]:not([tabindex="-1
 
 /**
  * Barra lateral de la consola: logo y nombre del sitio, las secciones con ícono y rótulo, y al pie
- * «Cerrar sesión» con el engranaje de Ajustes a su derecha (plegada, uno sobre otro). En ancho se pliega a una columna de íconos (con `aria-label` y `title`);
+ * «Ver el sitio» (en otra pestaña) y «Cerrar sesión» con el engranaje de Ajustes a su derecha (plegada, uno sobre otro). En ancho se pliega a una columna de íconos (con `aria-label` y `title`);
  * en un teléfono es un cajón que abre el botón de menú: foco atrapado, Escape o el velo lo cierran
  * y la página no se desplaza detrás.
  */
@@ -55,6 +55,7 @@ export function Sidebar({
   siteName,
   items,
   settings,
+  onViewSite,
   onSignOut,
   drawerOpen,
   onCloseDrawer,
@@ -63,6 +64,8 @@ export function Sidebar({
   siteName: string
   items: NavItem[]
   settings: SettingsLink
+  /** «Ver el sitio»; null si todavía no hay ninguna versión. */
+  onViewSite: (() => void) | null
   onSignOut: () => void
   drawerOpen: boolean
   onCloseDrawer: () => void
@@ -167,6 +170,14 @@ export function Sidebar({
           ))}
         </nav>
         <div className="sidebar-foot">
+          {onViewSite ? (
+            <button type="button" className="sidebar-link" aria-label={collapsed ? t('nav.viewSite') : undefined} title={collapsed ? t('nav.viewSite') : undefined} onClick={onViewSite}>
+              <span className="sidebar-icon">
+                <ExternalIcon />
+              </span>
+              <span className="sidebar-label">{t('nav.viewSite')}</span>
+            </button>
+          ) : null}
           <div className="sidebar-foot-row">
             <button type="button" className="sidebar-link" aria-label={collapsed ? t('nav.signOut') : undefined} title={collapsed ? t('nav.signOut') : undefined} onClick={onSignOut}>
               <span className="sidebar-icon">

@@ -1,8 +1,11 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
-import { api, type SettingsView } from '../api'
+import { api, ApiError, type SettingsView } from '../api'
 import { useT } from '../i18n'
+import { openSite } from '../openSite'
+import { PHONE, useMedia } from '../ui/breakpoints'
 import { ChatIcon, ContentIcon, FilesIcon, InboxIcon, Logo, MenuIcon, VersionsIcon } from '../ui/icons'
 import { Sidebar } from '../ui/Sidebar'
+import { useToast } from '../ui/Toast'
 import { HeaderActions } from '../chat/HeaderActions'
 import { useChat } from '../chat/useChat'
 import { BranchLimitDialog, PublishDialog } from '../versions/dialogs'
@@ -92,9 +95,10 @@ function DraftErrors({ versions, screen, onChat, onVersions }: { versions: UseVe
 }
 
 /**
- * La consola una vez adentro: barra lateral con las secciones (cajón en un teléfono), una barra
- * arriba con deshacer/rehacer/borrador/publicar, la pantalla elegida y un pie con el engranaje de
- * Ajustes. La conversación y el árbol viven acá, así un turno sigue al pasar de una pantalla a otra
+ * La consola una vez adentro: barra lateral con las secciones, «Ver el sitio» y Ajustes (cajón en un
+ * teléfono), una barra arriba con deshacer/rehacer/borrador/publicar y la pantalla elegida. Mientras
+ * no hay versiones esa barra no tiene nada que mostrar y no existe, salvo en un teléfono, donde lleva
+ * el botón del menú y el nombre del sitio. La conversación y el árbol viven acá, así un turno sigue al pasar de una pantalla a otra
  * y las dos ven el mismo borrador; ningún cambio de diseño los desmonta.
  */
 export function Console({ settings, onLogout, onSettingsChanged }: { settings: SettingsView; onLogout: () => void; onSettingsChanged: () => void }) {
@@ -103,6 +107,9 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
   const chat = useChat()
   const versions = useVersions(`${chat.nodeTick}:${chat.running}`, chat.refreshState)
   const [publishId, setPublishId] = useState<string | null>(null)
+  const [modeError, setModeError] = useState<string | null>(null)
+  const phone = useMedia(PHONE)
+  const toast = useToast()
   const [branchDialog, setBranchDialog] = useState(false)
   // Reintento de un cambio de contenido rechazado por el máximo de ramas (gana al del chat).
   const [contentRetry, setContentRetry] = useState<(() => Promise<void>) | null>(null)
@@ -154,6 +161,30 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
     setVersionsSelect(null)
     go(s)
   }
+  const viewSite = async () => {
+    if (!(await openSite())) toast(t('nav.viewSite.failed'), 'error')
+  }
+
+  /** Publica y deja el modo como se eligió. Se enciende antes de publicar y se apaga después: así nadie ve lo que no corresponde. */
+  const publish = async (construction: boolean) => {
+    if (!publishId) return
+    setModeError(null)
+    const setMode = async () => {
+      try {
+        await api('/api/settings', { method: 'PATCH', json: { construction } })
+        onSettingsChanged()
+        return true
+      } catch (e) {
+        setModeError(e instanceof ApiError ? (e.code ?? `HTTP ${e.status}`) : 'offline')
+        return false
+      }
+    }
+    const change = construction !== settings.construction
+    if (change && construction && !(await setMode())) return
+    if (!(await versions.publish(publishId))) return
+    if (change && !construction && !(await setMode())) return
+    setPublishId(null)
+  }
   const publishNode = publishId ? (versions.byId.get(publishId) ?? null) : null
 
   const siteName = settings.siteName || t('chat.title')
@@ -163,12 +194,14 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
         siteName={siteName}
         items={NAV.map(({ screen: s, icon }) => ({ key: s, href: PATHS[s], label: t(`nav.${s}`), icon, current: screen === s, onClick: link(s) }))}
         settings={{ href: PATHS.settings, label: t('nav.settings'), current: screen === 'settings', onClick: link('settings') }}
+        onViewSite={versions.draft || versions.published ? () => void viewSite() : null}
         onSignOut={() => void logout()}
         drawerOpen={drawerOpen}
         onCloseDrawer={closeDrawer}
         menuButtonId="console-menu-toggle"
       />
       <div className="console-main">
+        {phone || versions.draft ? (
         <header className="console-top">
           <button
             type="button"
@@ -198,6 +231,7 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
             onOpenTree={link('versions')}
           />
         </header>
+        ) : null}
         {versions.error && !publishId ? (
           <div className="notice console-notice" data-tone="error" role="alert">
             <span className="notice-mark">{t('problem.mark')}</span>
@@ -274,14 +308,14 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
       <PublishDialog
         node={publishNode}
         published={versions.published}
-        error={versions.error}
+        construction={settings.construction}
+        error={versions.error ?? modeError}
         onClose={() => {
           setPublishId(null)
+          setModeError(null)
           versions.dismissError()
         }}
-        onConfirm={async () => {
-          if (publishId && (await versions.publish(publishId))) setPublishId(null)
-        }}
+        onConfirm={publish}
       />
       <BranchLimitDialog
         open={branchDialog}

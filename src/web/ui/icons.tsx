@@ -139,3 +139,9 @@ export const EyeOffIcon = ({ size }: { size?: number }) => (
     <path d="M2 2l12 12" />
   </Icon16>
 )
+/** Sale a otra pestaña. */
+export const ExternalIcon = ({ size }: { size?: number }) => (
+  <Icon16 size={size}>
+    <path d="M9 2.5h4.5V7M13.5 2.5 7.5 8.5M11.5 9.5v4h-9v-9h4" />
+  </Icon16>
+)

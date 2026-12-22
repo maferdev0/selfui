@@ -106,7 +106,7 @@ describe('archivar rama: confirmación', () => {
 describe('publicar: errores', () => {
   it('un rechazo (turno en curso) se ve dentro del diálogo, no detrás', async () => {
     const node = { id: 'b', parentId: 'a', summary: 'Borrador actual', createdAt: Date.now(), archived: false, parentPruned: false, messageId: null, pinned: false, hasErrors: false, forkDepth: 0, childCount: 0, fileCount: 1 }
-    const el = await render(<PublishDialog node={node} published={null} error="busy" onClose={() => {}} onConfirm={async () => {}} />)
+    const el = await render(<PublishDialog node={node} published={null} construction={false} error="busy" onClose={() => {}} onConfirm={async () => {}} />)
     const alert = el.querySelector('dialog [role="alert"]')
     expect(alert?.textContent).toMatch(/turno en curso/i)
   })

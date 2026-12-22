@@ -139,7 +139,7 @@ try {
   await p.goto(`${ADMIN}/api/health`)
   await ok(p, 'POST', '/api/auth/install', { token: process.env.TEST_RESPONSIVE_INSTALL_TOKEN, username: 'martin', password: 'una-clave-larga' })
   await ok(p, 'PUT', '/api/models/current', { ref: 'fake:basic', effort: 'medium' })
-  await ok(p, 'PATCH', '/api/settings', { siteName: 'Estudio Barrios', locale: 'es' })
+  await ok(p, 'PATCH', '/api/settings', { siteName: 'Estudio Barrios', locale: 'es', construction: false })
   await script(p, [{ text: 'Hola. Contame para quién es el sitio y qué tiene que lograr.' }])
   await ok(p, 'POST', '/api/chat/start')
   await script(p, [{ tool: 'save_brief', input: { audience: 'Familias y cooperativas que quieren construir', goal: 'Mostrar las obras y conseguir consultas', references: ['estudio.example'], tone: 'Sobrio, cercano' } }, { text: 'Armé el brief. Revisalo y confirmalo.' }])

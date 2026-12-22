@@ -86,6 +86,9 @@ export async function audit(page: Page, size: Size): Promise<string[]> {
           if (r.width < 43.5 || r.height < 43.5) out.push(`objetivo chico: ${name(box)} ${Math.round(r.width)}×${Math.round(r.height)}`)
         }
       }
+      // La barra de arriba nunca se dibuja vacía: o tiene un control o un texto a la vista, o no está.
+      const top = document.querySelector('.console-top')
+      if (top && shown(top) && ![...top.querySelectorAll('button, a, h1')].some((el) => shown(el))) out.push('la barra de arriba está vacía')
       if (phone) {
         for (const el of document.querySelectorAll('input, select, textarea')) {
           if (el instanceof HTMLInputElement && ['radio', 'checkbox', 'file', 'hidden'].includes(el.type)) continue
@@ -141,6 +144,15 @@ export async function verticalScroll(page: Page): Promise<string[]> {
       out.push(`la página se desplaza a lo alto: ${se.scrollHeight} > ${vh} (${tall.join(', ')})`)
     }
     const shell = document.querySelector('.console-shell')
+    if (shell) {
+      const r = shell.getBoundingClientRect()
+      if (Math.abs(r.top) > 0.5 || Math.abs(r.bottom - vh) > 0.5) out.push(`la .console-shell no mide el viewport: ${r.top} a ${r.bottom} en ${vh}`)
+      // Lo último de la barra lateral y del chat entra entero.
+      for (const el of document.querySelectorAll('.sidebar-foot-row, .composer')) {
+        const b = el.getBoundingClientRect()
+        if (b.height > 0 && b.bottom > vh + 0.5) out.push(`${name(el)} queda cortada abajo: ${b.bottom} > ${vh}`)
+      }
+    }
     if (shell && shell.scrollTop > 0) out.push(`la .console-shell está corrida ${shell.scrollTop} px`)
     for (const el of document.querySelectorAll('.console-main, .console-screen')) {
       if (el.scrollTop > 0) out.push(`${name(el)} está corrida ${el.scrollTop} px`)

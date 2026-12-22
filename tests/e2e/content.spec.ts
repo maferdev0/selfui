@@ -41,7 +41,7 @@ test.beforeAll(async ({ browser }) => {
   await page.goto(`${ADMIN}/api/health`)
   await ok('POST', '/api/auth/install', { token: process.env.TEST_CONTENT_INSTALL_TOKEN, username: 'martin', password: PASSWORD })
   await ok('PUT', '/api/models/current', { ref: 'fake:basic', effort: 'medium' })
-  await ok('PATCH', '/api/settings', { siteName: 'Estudio de prueba', locale: 'es' })
+  await ok('PATCH', '/api/settings', { siteName: 'Estudio de prueba', locale: 'es', construction: false })
   await script([{ text: 'Hola.' }])
   await ok('POST', '/api/chat/start')
   await script([{ tool: 'save_brief', input: { audience: 'Clientes del estudio', goal: 'Mostrar las obras', references: ['estudio.example'], tone: 'Sobrio' } }, { text: 'Brief listo.' }])

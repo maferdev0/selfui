@@ -143,6 +143,7 @@ test('publicar un nodo desde el árbol lo pone en el sitio público', async () =
   await panel.getByRole('button', { name: 'Publicar' }).click()
   const dialog = page.getByRole('dialog', { name: 'Publicar esta versión' })
   await expect(dialog).toContainText('Título uno en la portada')
+  await dialog.getByRole('radio', { name: 'Apagado' }).check()
   await dialog.getByRole('button', { name: 'Publicar ahora' }).click()
   await expect(dialog).toBeHidden()
   await expect(items.filter({ hasText: 'Título uno en la portada' })).toContainText('Publicado')

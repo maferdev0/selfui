@@ -32,9 +32,20 @@ test('el host público no sirve la consola', async () => {
   const asset = (await index!.text()).match(/\/assets\/[\w.-]+\.js/)![0]
   expect((await page.goto(`${ADMIN}${asset}`))!.status()).toBe(200)
   // …y ninguno de sus archivos se alcanza desde el público.
-  expect((await page.goto(`${SITE}${asset}`))!.status()).toBe(404)
-  const publicIndex = await page.goto(`${SITE}/index.html`)
-  expect(await publicIndex!.text()).not.toContain('/assets/')
+  // …con el sitio en construcción (así se instala) y apagado.
+  const mode = async (construction: boolean) => {
+    await page.goto(`${ADMIN}/`)
+    const status = await page.evaluate(async (on) => (await fetch('/api/settings', { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ construction: on }) })).status, construction)
+    expect(status).toBe(200)
+  }
+  for (const [construction, status] of [[true, 503], [false, 404]] as const) {
+    await mode(construction)
+    expect((await page.goto(`${SITE}${asset}`))!.status()).toBe(status)
+    const publicIndex = await page.goto(`${SITE}/index.html`)
+    expect(publicIndex!.status()).toBe(status)
+    expect(await publicIndex!.text()).not.toContain('/assets/')
+  }
+  await mode(true)
 })
 
 test('la puesta en marcha se completa con el proveedor simulado', async () => {

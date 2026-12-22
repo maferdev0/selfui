@@ -3,6 +3,8 @@
  * content-dark.png), a 2x, con un sitio armado por la API sobre el proveedor simulado; y Ajustes
  * desplazado hasta el final a 1920 y 1280 px, con la barra abierta y plegada
  * (docs/design/settings-bottom-{1920,1280}-{expanded,collapsed}-dark.png, a 1x).
+ * También Ajustes → Sitio (settings-site-light.png) y la página pública en construcción
+ * (construction-{320,1280}-{light,dark}.png).
  * Uso: npx tsx scripts/work-screenshots.ts
  */
 import { chromium, type Page } from '@playwright/test'
@@ -77,7 +79,7 @@ try {
   await p.goto(`${ADMIN}/api/health`)
   await ok(p, 'POST', '/api/auth/install', { token: process.env.TEST_CONTENT_INSTALL_TOKEN, username: 'martin', password: 'una-clave-larga' })
   await ok(p, 'PUT', '/api/models/current', { ref: 'fake:basic', effort: 'medium' })
-  await ok(p, 'PATCH', '/api/settings', { siteName: 'Estudio Barrios', locale: 'es' })
+  await ok(p, 'PATCH', '/api/settings', { siteName: 'Estudio Barrios', locale: 'es', construction: false })
   await script(p, [{ text: 'Hola.' }])
   await ok(p, 'POST', '/api/chat/start')
   await script(p, [{ tool: 'save_brief', input: { audience: 'Clientes del estudio', goal: 'Mostrar las obras', references: ['estudio.example'], tone: 'Sobrio' } }, { text: 'Brief.' }])
@@ -138,6 +140,18 @@ try {
   await p.getByRole('heading', { name: 'Historial' }).waitFor()
   await p.getByRole('navigation', { name: 'Secciones de ajustes' }).getByRole('button', { name: /Modelos/ }).click()
   await capture(p, 'settings', ['light'])
+  await p.getByRole('navigation', { name: 'Secciones de ajustes' }).getByRole('button', { name: 'Sitio' }).click()
+  await capture(p, 'settings-site', ['light'])
+  await ok(p, 'PATCH', '/api/settings', { construction: true })
+  for (const [w, h] of [[320, 640], [1280, 800]] as const) {
+    for (const colorScheme of ['light', 'dark'] as const) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, deviceScaleFactor: 2, colorScheme })
+      const q = await ctx.newPage()
+      await q.goto(`${SITE}/`)
+      await q.screenshot({ path: `docs/design/construction-${w}-${colorScheme}.png` })
+      await ctx.close()
+    }
+  }
   const storage = await context.storageState()
   await context.close()
 

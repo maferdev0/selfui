@@ -90,6 +90,10 @@ export interface SettingsView {
   maxBranches: number
   maxForkDepth: number
   modelOverrides: Record<string, Partial<Capabilities>>
+  /** Los visitantes ven «Sitio en construcción» en vez del sitio. */
+  construction: boolean
+  constructionText: string
+  constructionNote: string
 }
 export interface ProviderStatus {
   id: 'anthropic' | 'openai' | 'google'

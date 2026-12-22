@@ -51,7 +51,7 @@ describe('sesión vencida a mitad de uso', () => {
       'fetch',
       vi.fn(async (url: string) => {
         if (url === '/api/auth/state') return json(200, { installed: true, authenticated, locale: 'es' })
-        if (url === '/api/settings') return json(200, { siteName: 'x', locale: 'es', currentModel: 'fake:basic', historyDepth: 10, maxBranches: 20, maxForkDepth: 10, modelOverrides: {} })
+        if (url === '/api/settings') return json(200, { siteName: 'x', locale: 'es', currentModel: 'fake:basic', historyDepth: 10, maxBranches: 20, maxForkDepth: 10, modelOverrides: {}, construction: false, constructionText: 'x', constructionNote: '' })
         if (url === '/api/versions') {
           authenticated = false
           return json(401, { error: 'unauthorized' })

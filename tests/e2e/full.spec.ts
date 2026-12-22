@@ -54,6 +54,37 @@ const proposal = (title: string, heading: string) => ({
   },
 })
 
+/** Un visitante (otro navegador) ve la página en construcción, centrada y sin desplazarse. */
+async function expectConstruction(width: number, text = 'Sitio en construcción', height = 800) {
+  const ctx = await context.browser()!.newContext({ viewport: { width, height } })
+  const p = await ctx.newPage()
+  const res = await p.goto(`${SITE}/cualquier-pagina`)
+  expect(res!.status()).toBe(503)
+  await expect(p.getByRole('heading', { name: text })).toBeVisible()
+  const overflow = await p.evaluate(() => [document.scrollingElement!.scrollWidth - innerWidth, document.scrollingElement!.scrollHeight - innerHeight])
+  expect(Math.max(...overflow), `desborde a ${width}`).toBeLessThanOrEqual(0)
+  // La caja del texto en sí (no la del bloque, que ocupa todo el ancho).
+  const box = await p.locator('main').evaluate((el) => {
+    const range = document.createRange()
+    range.selectNodeContents(el)
+    const r = range.getBoundingClientRect()
+    return { x: r.x + r.width / 2, y: r.y + r.height / 2, left: r.left, right: r.right }
+  })
+  expect(Math.abs(box.x - width / 2), `centrado a lo ancho a ${width}`).toBeLessThan(2)
+  expect(Math.abs(box.y - height / 2), `centrado a lo alto a ${width}`).toBeLessThan(4)
+  expect(box.left).toBeGreaterThanOrEqual(0)
+  expect(box.right).toBeLessThanOrEqual(width)
+  await ctx.close()
+}
+/** Clic en «Ver el sitio» en la consola: la pestaña que se abre. */
+async function viewSite(): Promise<Page> {
+  const popup = context.waitForEvent('page')
+  await page.getByRole('button', { name: 'Ver el sitio' }).click()
+  const site = await popup
+  await site.waitForURL(`${SITE}/`)
+  return site
+}
+
 test.beforeAll(async ({ browser }) => {
   context = await browser.newContext({ viewport: { width: 1440, height: 900 } })
   page = await context.newPage()
@@ -99,6 +130,15 @@ test('brief → confirmar → propuestas → usar una', async () => {
   await expect(preview().getByRole('heading', { name: 'Taller editorial' })).toBeVisible()
 })
 
+test('en construcción: el visitante ve esa página; el dueño, con «Ver el sitio», el borrador', async () => {
+  await expectConstruction(1280)
+  const site = await viewSite()
+  await expect(site.getByRole('heading', { name: 'Taller editorial' })).toBeVisible()
+  await expect(site).toHaveURL(`${SITE}/`)
+  expect(await site.evaluate(() => window.opener)).toBeNull()
+  await site.close()
+})
+
 test('un cambio de desarrollo y publicar: el sitio público lo muestra', async () => {
   await script([
     { tool: 'write_file', input: { path: 'index.html', content: sitePage('Taller abierto', CONTACT_FORM) } },
@@ -113,6 +153,8 @@ test('un cambio de desarrollo y publicar: el sitio público lo muestra', async (
   await page.getByRole('button', { name: 'Publicar', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: 'Publicar esta versión' })
   await expect(dialog).toContainText('Portada con formulario de contacto')
+  await expect(dialog.getByRole('radio', { name: 'Encendido' })).toBeChecked()
+  await dialog.getByRole('radio', { name: 'Apagado' }).check()
   await dialog.getByRole('button', { name: 'Publicar ahora' }).click()
   await expect(dialog).toBeHidden()
 
@@ -149,5 +191,24 @@ test('deshacer: la vista previa vuelve atrás y el sitio público no cambia', as
   const site = await context.newPage()
   await site.goto(`${SITE}/`)
   await expect(site.getByRole('heading', { name: 'Taller abierto' })).toBeVisible()
+  await site.close()
+})
+
+test('encender el modo en Ajustes con texto propio: visitantes, dueño y, al cerrar sesión, otra vez la página', async () => {
+  await page.locator('#console-sidebar').getByRole('link', { name: 'Ajustes' }).click()
+  await page.getByRole('radio', { name: 'Encendido' }).check()
+  const long = 'Estamos preparando el sitio nuevo del taller: volvemos en unas semanas con turnos y precios'
+  await page.getByLabel('Texto', { exact: true }).fill(long)
+  await page.getByLabel('Segundo renglón (opcional)').fill('unadireccionmuylargasinespacios@taller-norte-de-bicicletas.example')
+  await page.locator('#settings-site').locator('xpath=ancestor-or-self::section').getByRole('button', { name: 'Guardar' }).click()
+  await expect(page.getByText('Guardado', { exact: true })).toBeVisible()
+  for (const width of [320, 1280]) await expectConstruction(width, long)
+
+  const site = await viewSite()
+  await expect(site.getByRole('heading', { name: 'Taller abierto' })).toBeVisible()
+  await page.getByRole('button', { name: 'Cerrar sesión' }).click()
+  await expect(page.getByRole('button', { name: 'Entrar' })).toBeVisible()
+  expect((await site.reload())!.status()).toBe(503)
+  await expect(site.getByRole('heading', { name: long })).toBeVisible()
   await site.close()
 })
