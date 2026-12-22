@@ -118,6 +118,9 @@ function Recover({ onDone, onBack }: { onDone: () => void; onBack: () => void })
       if (status === 401) {
         setErrors({ key: t('recover.error.key') })
         keyRef.current?.focus()
+      } else if (status === 400 && err instanceof ApiError && (err.body as { field?: unknown } | null)?.field === 'key') {
+        setErrors({ key: t('recover.error.key') })
+        keyRef.current?.focus()
       } else if (status === 400) {
         setErrors({ password: t('install.password.hint') })
         passwordRef.current?.focus()

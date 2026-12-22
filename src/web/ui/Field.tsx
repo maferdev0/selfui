@@ -1,4 +1,4 @@
-import { useId, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react'
+import { useCallback, useEffect, useId, useRef, useState, type InputHTMLAttributes, type KeyboardEvent, type ReactNode, type Ref, type SelectHTMLAttributes } from 'react'
 import { useT } from '../i18n'
 import { Cross, EyeIcon, EyeOffIcon } from './icons'
 
@@ -71,6 +71,23 @@ export function PasswordField({ label, hint, error, className, inputRef, onKeyDo
   const [shown, setShown] = useState(false)
   const [caps, setCaps] = useState(false)
   const capsId = `${ids.id}-caps`
+  // Al enviar el formulario la contraseña vuelve a ocultarse (no queda a la vista tras un error o al volver).
+  const own = useRef<HTMLInputElement | null>(null)
+  const setRef = useCallback(
+    (el: HTMLInputElement | null) => {
+      own.current = el
+      if (typeof inputRef === 'function') inputRef(el)
+      else if (inputRef) (inputRef as { current: HTMLInputElement | null }).current = el
+    },
+    [inputRef],
+  )
+  useEffect(() => {
+    const form = own.current?.form
+    if (!form) return
+    const hide = () => setShown(false)
+    form.addEventListener('submit', hide)
+    return () => form.removeEventListener('submit', hide)
+  }, [])
   const describedBy = [ids.describedBy, caps ? capsId : undefined].filter(Boolean).join(' ') || undefined
   const readCaps = (e: KeyboardEvent<HTMLInputElement>) => {
     if (typeof e.getModifierState === 'function') setCaps(e.getModifierState('CapsLock'))
@@ -91,7 +108,7 @@ export function PasswordField({ label, hint, error, className, inputRef, onKeyDo
     >
       <div className="input-reveal-wrap">
         <input
-          ref={inputRef}
+          ref={setRef}
           id={ids.id}
           className={['input', 'input-has-reveal', className ?? ''].filter(Boolean).join(' ')}
           aria-invalid={error ? true : undefined}

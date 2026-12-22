@@ -247,7 +247,7 @@ en un recuadro:
 |                                                                  |
 | XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX |
 |                                                                  |
-| Abrí https://admin.mafer.dev para crear tu usuario.              |
+| Abrí la consola (admin.mafer.dev) para crear tu usuario.         |
 +------------------------------------------------------------------+
 ```
 
@@ -255,15 +255,18 @@ en un recuadro:
 - Si perdiste los logs antes de instalar, reiniciá el contenedor y usá la clave nueva.
 - Una vez creado el usuario la clave queda invalidada y no se imprime más. Si después perdés la
   contraseña, ver [Recuperar el acceso](#recuperar-el-acceso).
-- El acceso, la instalación y la recuperación admiten 5 intentos cada 15 minutos por IP, cada uno
-  con su cupo. La ventana es deslizante y los intentos rechazados no cuentan: el bloqueo nunca dura
-  más de 15 minutos, y la consola dice en cuántos minutos se puede volver a probar.
+- El acceso, la instalación y la recuperación admiten 5 intentos fallidos cada 15 minutos por IP,
+  cada uno con su cupo. La ventana es deslizante y los intentos rechazados no cuentan: por **tus
+  propios** intentos el bloqueo nunca dura más de 15 minutos, y la consola dice en cuántos minutos
+  se puede volver a probar. Si alguien comparte tu IP (una red compartida, CGNAT, o un
+  `TRUST_PROXY_HOPS` mal puesto) puede mantener lleno el cupo del acceso; la clave de recuperación
+  entra igual (ver abajo). Los límites viven en memoria: reiniciar el contenedor los borra.
 
 ### Recuperar el acceso
 
 No hay correo ni preguntas de seguridad: recupera el acceso quien tiene el servidor, igual que con
 la clave de instalación. Se genera una **clave de recuperación** de un solo uso, que vence a los 30
-minutos; en `https://admin.<dominio>`, «Olvidé mi contraseña» pide esa clave y una contraseña nueva,
+minutos; en la consola (`admin.<dominio>`), «Olvidé mi contraseña» pide esa clave y una contraseña nueva,
 y entra a la consola mostrando el nombre de usuario.
 
 Con una terminal en el servidor (lo habitual), con el contenedor en marcha:
@@ -278,14 +281,21 @@ Imprime la clave en un recuadro como el de instalación. Es seguro correrlo con 
 Si todavía no hay usuario se niega: para eso está la clave de instalación.
 
 En plataformas sin terminal en el contenedor: agregá la variable `SELFUI_RECOVERY=1`, reiniciá y
-buscá en los logs el recuadro «CLAVE DE RECUPERACIÓN». **Sacá la variable apenas vuelvas a
-entrar**: mientras esté puesta, cada reinicio genera otra clave (y la anterior deja de servir). Sin
-usuario la variable se ignora.
+buscá en los logs el recuadro «CLAVE DE RECUPERACIÓN». **Cualquiera que pueda leer los logs del
+servicio** (el visor de logs de la plataforma, un agregador de logs, otra persona con acceso al
+panel) puede usar esa clave durante 30 minutos y quedarse con la consola. **Sacá la variable apenas
+vuelvas a entrar**: mientras esté puesta, cada reinicio genera otra clave (y la anterior deja de
+servir). Sin usuario la variable se ignora.
 
 - Solo vale la última clave generada, por cualquiera de los dos caminos.
 - Al usarla se cierran **todas** las sesiones abiertas, en cualquier navegador, y queda abierta
   solo la nueva.
 - La contraseña nueva sigue las mismas reglas que al instalar (al menos 10 caracteres).
+- Entrar con la contraseña, o cambiarla en Ajustes, borra una clave pendiente.
+- Quien tiene la clave nunca recibe «demasiados intentos»: solo las claves equivocadas cuentan
+  para el límite. Aunque alguien en tu misma red llene los cupos del acceso y de la recuperación,
+  la clave correcta entra. Si igual quedaste bloqueado sin clave, reiniciar el contenedor borra los
+  límites (viven en memoria).
 
 ### Coolify
 

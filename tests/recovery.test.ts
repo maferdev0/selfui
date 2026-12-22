@@ -4,6 +4,10 @@ import { ensureInstallToken } from '../src/server/auth/install.js'
 import { issueRecoveryKey, verifyRecoveryKey, RECOVERY_TTL_MS } from '../src/server/auth/recovery.js'
 import { startupBanners } from '../src/server/auth/banner.js'
 import { RateLimiter } from '../src/server/auth/ratelimit.js'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { openDb } from '../src/server/db.js'
 import { makeDeps, loginAs } from './helpers.js'
 
 const ADMIN = 'admin.mafer.dev'
@@ -113,7 +117,7 @@ describe('POST /api/auth/recover', () => {
     await loginAs(app, deps)
     const key = issueRecoveryKey(deps.db)!
     for (let i = 0; i < 5; i++) expect((await recover('MALA', NEW_PASSWORD, { 'x-forwarded-for': '1.1.1.1' })).status).toBe(401)
-    const blocked = await recover(key, NEW_PASSWORD, { 'x-forwarded-for': '1.1.1.1' })
+    const blocked = await recover('MALA', NEW_PASSWORD, { 'x-forwarded-for': '1.1.1.1' })
     expect(blocked.status).toBe(429)
     const retry = Number(blocked.headers.get('retry-after'))
     expect(retry).toBeGreaterThan(0)
@@ -121,8 +125,9 @@ describe('POST /api/auth/recover', () => {
     expect(await blocked.json()).toEqual({ error: 'too many attempts', retryAfter: retry })
     // El acceso de esa IP no gastó intentos por los de recuperación…
     expect((await login('tester', PASSWORD, { 'x-forwarded-for': '1.1.1.1' })).status).toBe(200)
-    // …y otra IP sigue pudiendo usar la clave.
-    expect((await recover(key, NEW_PASSWORD, { 'x-forwarded-for': '2.2.2.2' })).status).toBe(200)
+    // …y una clave (la de antes la borró ese acceso correcto) sirve aun desde la IP bloqueada.
+    expect(key).toBeTruthy()
+    expect((await recover(issueRecoveryKey(deps.db)!, NEW_PASSWORD, { 'x-forwarded-for': '1.1.1.1' })).status).toBe(200)
   })
   it('recuperar el acceso libera el bloqueo del acceso para ese cliente', async () => {
     await loginAs(app, deps)
@@ -228,6 +233,8 @@ describe('SELFUI_RECOVERY al arrancar', () => {
     expect(out.text).toMatch(/CLAVE DE INSTALACIÓN/)
     expect(out.text).not.toMatch(/RECUPERACIÓN/)
     expect(out.text).toMatch(/SELFUI_RECOVERY/) // avisa que se ignoró
+    expect(out.text).toContain(ADMIN)
+    expect(out.text).not.toMatch(/https?:\/\//)
   })
   it('con usuario y la variable: imprime una clave de recuperación nueva, que reemplaza la anterior', async () => {
     await loginAs(app, deps)
@@ -235,7 +242,9 @@ describe('SELFUI_RECOVERY al arrancar', () => {
     expect(a.recoveryKey).toMatch(/^([A-Z2-7]{4}-){12}[A-Z2-7]{1,4}$/)
     expect(a.text).toContain(a.recoveryKey!)
     expect(a.text).toMatch(/CLAVE DE RECUPERACIÓN/)
-    expect(a.text).toContain(`https://${ADMIN}`)
+    // Solo el host: el esquema y el puerto dependen de cómo se publicó (proxy, puerto local).
+    expect(a.text).toContain(ADMIN)
+    expect(a.text).not.toMatch(/https?:\/\//)
     const b = startupBanners(deps.db, cfg(true))
     expect(verifyRecoveryKey(deps.db, a.recoveryKey!)).toBe(false)
     expect(verifyRecoveryKey(deps.db, b.recoveryKey!)).toBe(true)
@@ -245,5 +254,79 @@ describe('SELFUI_RECOVERY al arrancar', () => {
     const out = startupBanners(deps.db, cfg(false))
     expect(out).toEqual({ installToken: null, recoveryKey: null, text: '' })
     expect(deps.db.prepare('SELECT COUNT(*) AS n FROM recovery_key').get()).toEqual({ n: 0 })
+  })
+})
+
+describe('fix 1: la clave correcta nunca recibe 429', () => {
+  it('con el cupo de recuperación y el de acceso llenos por un atacante, la clave igual entra', async () => {
+    await loginAs(app, deps)
+    const ip = { 'x-forwarded-for': '7.7.7.7' }
+    for (let i = 0; i < 5; i++) expect((await login('tester', 'mala-mala-mala', ip)).status).toBe(401)
+    for (let i = 0; i < 5; i++) expect((await recover('MALA', NEW_PASSWORD, ip)).status).toBe(401)
+    expect((await recover('MALA', NEW_PASSWORD, ip)).status).toBe(429)
+    expect((await login('tester', PASSWORD, ip)).status).toBe(429)
+    const key = issueRecoveryKey(deps.db)!
+    const ok = await recover(key, NEW_PASSWORD, ip)
+    expect(ok.status).toBe(200)
+    // Una clave equivocada sigue limitada (el éxito liberó el cupo: hacen falta 5 fallos de nuevo).
+    for (let i = 0; i < 5; i++) expect((await recover('MALA', NEW_PASSWORD, ip)).status).toBe(401)
+    expect((await recover('MALA', NEW_PASSWORD, ip)).status).toBe(429)
+  })
+  it('solo los fallos cuentan: una clave correcta con contraseña corta (400) no gasta cupo', async () => {
+    await loginAs(app, deps)
+    const key = issueRecoveryKey(deps.db)!
+    const ip = { 'x-forwarded-for': '8.8.8.8' }
+    for (let i = 0; i < 6; i++) expect((await recover(key, 'corta', ip)).status).toBe(400)
+    for (let i = 0; i < 5; i++) expect((await recover('MALA', NEW_PASSWORD, ip)).status).toBe(401)
+    expect((await recover('MALA', NEW_PASSWORD, ip)).status).toBe(429)
+  })
+  it('el 400 dice qué campo: la clave o la contraseña', async () => {
+    await loginAs(app, deps)
+    const key = issueRecoveryKey(deps.db)!
+    expect(await (await recover(key, 'corta')).json()).toEqual({ error: 'invalid input', field: 'password' })
+    expect(await (await post('/api/auth/recover', { key: '', password: NEW_PASSWORD })).json()).toEqual({ error: 'invalid input', field: 'key' })
+  })
+})
+
+describe('fix 1: entrar o cambiar la contraseña borra una clave pendiente', () => {
+  const pending = () => (deps.db.prepare('SELECT COUNT(*) AS n FROM recovery_key').get() as { n: number }).n
+  it('al entrar', async () => {
+    await loginAs(app, deps)
+    issueRecoveryKey(deps.db)
+    expect((await login('tester', 'mala-mala-mala')).status).toBe(401)
+    expect(pending()).toBe(1)
+    expect((await login('tester', PASSWORD)).status).toBe(200)
+    expect(pending()).toBe(0)
+  })
+  it('al cambiar la contraseña en Ajustes', async () => {
+    const cookie = await loginAs(app, deps)
+    issueRecoveryKey(deps.db)
+    const r = await post('/api/account/password', { current: PASSWORD, next: NEW_PASSWORD }, { cookie })
+    expect(r.status).toBe(200)
+    expect(pending()).toBe(0)
+  })
+})
+
+describe('fix 1: escritura concurrente (la CLI) durante la recuperación', () => {
+  it('si la base está bloqueada por otra escritura, 401 y no 500; sin cambios', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'selfui-rec-'))
+    try {
+      const db = openDb(dir)
+      db.pragma('busy_timeout = 50')
+      const fileDeps = makeDeps({ db })
+      const a = createApp(fileDeps)
+      await loginAs(a, fileDeps)
+      const key = issueRecoveryKey(db)!
+      const other = openDb(dir)
+      other.prepare('BEGIN IMMEDIATE').run()
+      const res = await a.request('/api/auth/recover', { method: 'POST', headers: { host: ADMIN, 'content-type': 'application/json' }, body: JSON.stringify({ key, password: NEW_PASSWORD }) })
+      other.prepare('ROLLBACK').run()
+      other.close()
+      expect(res.status).toBe(401)
+      expect(verifyRecoveryKey(db, key)).toBe(true)
+      db.close()
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

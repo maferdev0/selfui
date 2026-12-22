@@ -235,3 +235,35 @@ describe('Login', () => {
     expect(alertText()).toContain('Probá de nuevo en 1 min.')
   })
 })
+
+describe('fix 1', () => {
+  it('PasswordField vuelve a ocultar la contraseña al enviar el formulario', () => {
+    render(
+      <form onSubmit={(e) => e.preventDefault()}>
+        <PasswordField label="Contraseña" value="secreta" onChange={() => {}} />
+        <button type="submit">Enviar</button>
+      </form>,
+    )
+    act(() => button('Mostrar contraseña').click())
+    expect(byLabel('Contraseña').type).toBe('text')
+    act(() => button('Enviar').click())
+    expect(byLabel('Contraseña').type).toBe('password')
+    expect(button('Mostrar contraseña').getAttribute('aria-pressed')).toBe('false')
+  })
+  it('recuperar: un 400 va al campo que dice el servidor y le lleva el foco', async () => {
+    const responses = [json(400, { error: 'invalid input', field: 'key' }), json(400, { error: 'invalid input', field: 'password' })]
+    vi.stubGlobal('fetch', vi.fn(async () => responses.shift()!))
+    render(<Login onDone={() => {}} />)
+    act(() => button('Olvidé mi contraseña').click())
+    type(byLabel('Clave de recuperación'), 'AAAA')
+    type(byLabel('Contraseña nueva'), 'otra-clave-larga')
+    await submit('Guardar y entrar')
+    expect(byLabel('Clave de recuperación').getAttribute('aria-invalid')).toBe('true')
+    expect(byLabel('Contraseña nueva').getAttribute('aria-invalid')).toBeNull()
+    expect(document.activeElement).toBe(byLabel('Clave de recuperación'))
+    await submit('Guardar y entrar')
+    expect(byLabel('Contraseña nueva').getAttribute('aria-invalid')).toBe('true')
+    expect(byLabel('Clave de recuperación').getAttribute('aria-invalid')).toBeNull()
+    expect(document.activeElement).toBe(byLabel('Contraseña nueva'))
+  })
+})

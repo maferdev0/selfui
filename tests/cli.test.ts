@@ -53,7 +53,8 @@ describe('cli recovery-key', () => {
     const key = r.stdout.match(KEY)![0]
     expect(r.stdout).toMatch(/^\+-+\+$/m)
     expect(r.stdout).toMatch(/CLAVE DE RECUPERACIÓN/)
-    expect(r.stdout).toContain('https://admin.mafer.dev')
+    expect(r.stdout).toContain('admin.mafer.dev')
+    expect(r.stdout).not.toMatch(/https?:\/\//)
     const db = openDb(dir)
     expect(verifyRecoveryKey(db, key)).toBe(true)
     const row = db.prepare('SELECT hash FROM recovery_key').get() as { hash: string }

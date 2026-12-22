@@ -156,34 +156,57 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
     const ok = await verify(row?.passwordHash ?? (await dummyHash), body.data.password).catch(() => false)
     if (!row || !ok) return c.json({ error: 'invalid credentials' }, 401)
     limiter.reset(limitKey)
+    // Quien entra con su contraseña no necesita una clave de recuperación pendiente.
+    deleteRecoveryKey(db)
     startSession(c, row.id)
     return c.json({ ok: true })
   })
 
   /**
    * Recuperar el acceso con la clave que genera quien tiene el servidor (CLI o `SELFUI_RECOVERY`).
-   * Cupo propio por IP. La misma respuesta (401) sin usuario, sin clave pendiente, vencida o
+   * La clave se mira primero (sha256 en tiempo constante, barato): quien la tiene nunca recibe 429,
+   * así nadie que comparta la IP del dueño (CGNAT, un proxy mal contado) lo deja afuera llenando el
+   * cupo. Solo los fallos cuentan en el cupo `recover:<ip>`, y con el cupo lleno una clave
+   * equivocada recibe 429. La misma respuesta (401) sin usuario, sin clave pendiente, vencida o
    * incorrecta. Con la clave: contraseña nueva, clave consumida, TODAS las sesiones cerradas, el
    * límite del acceso de este cliente liberado y una sesión nueva. Devuelve el nombre de usuario.
    */
   routes.post('/api/auth/recover', async (c) => {
     const ip = clientIp(c, config.trustProxyHops)
     const limitKey = `recover:${ip}`
-    if (!limiter.hit(limitKey)) return tooMany(c, limitKey)
-    const body = recoverBody.safeParse(await c.req.json().catch(() => null))
-    if (!body.success) return c.json({ error: 'invalid input' }, 400)
-    if (!verifyRecoveryKey(db, body.data.key)) return c.json({ error: 'invalid key' }, 401)
+    const raw = (await c.req.json().catch(() => null)) as unknown
+    const key = typeof (raw as { key?: unknown } | null)?.key === 'string' ? (raw as { key: string }).key : ''
+    const keyOk = key.length > 0 && key.length <= 256 && verifyRecoveryKey(db, key)
+    if (!keyOk) {
+      // Un fallo: se anota; si el cupo ya estaba lleno, 429.
+      if (!limiter.hit(limitKey)) return tooMany(c, limitKey)
+      const shape = recoverBody.safeParse(raw)
+      if (!shape.success && shape.error.issues.some((i) => i.path[0] === 'key')) return c.json({ error: 'invalid input', field: 'key' }, 400)
+      return c.json({ error: 'invalid key' }, 401)
+    }
+    const body = recoverBody.safeParse(raw)
+    if (!body.success) return c.json({ error: 'invalid input', field: 'password' }, 400)
     const passwordHash = await hash(body.data.password)
-    // Se vuelve a comprobar dentro de la transacción: dos pedidos con la misma clave no la usan dos veces.
-    const user = db.transaction(() => {
-      if (!verifyRecoveryKey(db, body.data.key)) return null
-      const u = db.prepare('SELECT id, username FROM users ORDER BY id LIMIT 1').get() as { id: number; username: string } | undefined
-      if (!u) return null
-      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, u.id)
-      deleteRecoveryKey(db)
-      db.prepare('DELETE FROM sessions').run()
-      return u
-    })()
+    // Inmediata: toma el bloqueo de escritura al empezar. Se vuelve a comprobar la clave adentro: dos
+    // pedidos (o la CLI generando otra) no la usan dos veces. Si otra escritura tiene la base
+    // bloqueada más que el busy_timeout, 401 como cualquier clave que no sirve, nunca 500.
+    let user: { id: number; username: string } | null
+    try {
+      user = db
+        .transaction(() => {
+          if (!verifyRecoveryKey(db, body.data.key)) return null
+          const u = db.prepare('SELECT id, username FROM users ORDER BY id LIMIT 1').get() as { id: number; username: string } | undefined
+          if (!u) return null
+          db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, u.id)
+          deleteRecoveryKey(db)
+          db.prepare('DELETE FROM sessions').run()
+          return u
+        })
+        .immediate()
+    } catch (err) {
+      if ((err as { code?: unknown }).code === 'SQLITE_BUSY') user = null
+      else throw err
+    }
     if (!user) return c.json({ error: 'invalid key' }, 401)
     limiter.reset(limitKey)
     limiter.reset(`login:${ip}`)
@@ -220,6 +243,7 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
     db.transaction(() => {
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, user.id)
       destroyOtherSessions(db, user.id, getCookie(c, cookieName)!)
+      deleteRecoveryKey(db)
     })()
     limiter.reset(key)
     return c.json({ ok: true })

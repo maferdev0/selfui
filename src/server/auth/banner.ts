@@ -3,6 +3,9 @@ import type { Db } from '../db.js'
 import { ensureInstallToken } from './install.js'
 import { issueRecoveryKey } from './recovery.js'
 
+// Las URLs van solo con el host: el esquema y el puerto dependen de cómo se publicó el contenedor
+// (proxy con HTTPS, `docker-compose.ports.yml` con otro SELFUI_PORT…) y el proceso no lo sabe.
+
 /** Recuadro de texto para los logs: se distingue entre muchas líneas y se copia entero. */
 export function box(lines: string[]): string {
   const width = Math.max(...lines.map((l) => l.length))
@@ -16,7 +19,7 @@ export function recoveryBox(key: string, adminHost: string): string {
     '',
     key,
     '',
-    `Abrí https://${adminHost}, elegí «Olvidé mi contraseña»`,
+    `Abrí la consola (${adminHost}), elegí «Olvidé mi contraseña»`,
     'y poné una contraseña nueva. Se cierran todas las sesiones.',
   ])
 }
@@ -29,7 +32,7 @@ export function startupBanners(db: Db, config: Pick<Config, 'adminHost' | 'recov
   const out: string[] = []
   const installToken = ensureInstallToken(db)
   if (installToken) {
-    out.push(box(['CLAVE DE INSTALACIÓN (sirve una sola vez)', '', installToken, '', `Abrí https://${config.adminHost} para crear tu usuario.`]))
+    out.push(box(['CLAVE DE INSTALACIÓN (sirve una sola vez)', '', installToken, '', `Abrí la consola (${config.adminHost}) para crear tu usuario.`]))
     if (config.recovery) out.push('SELFUI_RECOVERY se ignora: todavía no hay usuario. Usá la clave de instalación.')
   }
   const recoveryKey = config.recovery ? issueRecoveryKey(db) : null
