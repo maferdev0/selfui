@@ -17,7 +17,7 @@ export interface SessionUser {
 }
 
 // En la base se guarda el hash del token, no el token.
-function sessionId(token: string): string {
+export function sessionId(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 

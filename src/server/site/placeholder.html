@@ -1,18 +1,19 @@
 <!doctype html>
-<html lang="es">
+<html lang="{{lang}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="color-scheme" content="light dark">
-<title>En construcción</title>
+<meta name="color-scheme" content="light dark">{{robots}}
+<title>{{text}}</title>
 <style>
-:root{color-scheme:light dark;--bg:#fff;--fg:#000;--muted:#444;--border:#eaeaea;--dot:#f5a623}
-@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#fff;--muted:#999;--border:#333}}
+:root{color-scheme:light dark;--bg:#fff;--fg:#171717;--muted:#666}
+@media (prefers-color-scheme:dark){:root{--bg:#000;--fg:#ededed;--muted:#a1a1a1}}
 *{box-sizing:border-box}
-body{margin:0;display:grid;place-items:center;min-height:100vh;min-height:100svh;padding:1.5rem max(1.5rem,env(safe-area-inset-right)) 1.5rem max(1.5rem,env(safe-area-inset-left));background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased;text-align:center}
-p{display:inline-flex;align-items:center;gap:.625rem;max-width:100%;margin:0;padding:.625rem 1.125rem;border:1px solid var(--border);border-radius:9999px;color:var(--muted);font-size:clamp(.9375rem,.875rem + .4vw,1.125rem);font-weight:500;letter-spacing:-.01em;overflow-wrap:anywhere}
-p::before{content:'';flex:none;width:.5rem;height:.5rem;border-radius:9999px;background:var(--dot)}
+body{margin:0;display:grid;place-items:center;min-height:100vh;min-height:100svh;padding:1.5rem;background:var(--bg);color:var(--fg);font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,'Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased;text-align:center}
+main{min-width:0;max-width:min(100%,40rem);overflow-wrap:anywhere;text-wrap:balance}
+h1{margin:0;font-size:clamp(1.5rem,1.1rem + 2vw,2.5rem);font-weight:600;line-height:1.2;letter-spacing:-.02em}
+p{margin:.75rem 0 0;color:var(--muted);font-size:clamp(1rem,.95rem + .3vw,1.125rem);line-height:1.5}
 </style>
 </head>
-<body><p>Sitio en construcción.</p></body>
+<body><main><h1>{{text}}</h1>{{note}}</main></body>
 </html>

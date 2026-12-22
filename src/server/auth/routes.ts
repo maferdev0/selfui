@@ -9,6 +9,7 @@ import type { Config } from '../config.js'
 import { hasUser, verifyInstallToken } from './install.js'
 import { deleteRecoveryKey, verifyRecoveryKey } from './recovery.js'
 import { RateLimiter } from './ratelimit.js'
+import { revokeOwnerAccess } from '../site/ownerAccess.js'
 import {
   sessionCookieName,
   SESSION_TTL_MS,
@@ -243,6 +244,8 @@ export function createAuthRoutes(deps: Deps): Hono<AuthEnv> {
     db.transaction(() => {
       db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(passwordHash, user.id)
       destroyOtherSessions(db, user.id, getCookie(c, cookieName)!)
+      // La sesión de este pedido sigue; el acceso al sitio en construcción se vuelve a pedir.
+      revokeOwnerAccess(db)
       deleteRecoveryKey(db)
     })()
     limiter.reset(key)

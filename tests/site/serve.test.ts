@@ -20,7 +20,7 @@ const CSP =
   "default-src 'self'; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'; base-uri 'self'; form-action 'self'"
 
 describe('sitio público', () => {
-  it('sin publicado sirve el placeholder con 200', async () => {
+  it('sin publicado y con el modo apagado sirve la página en construcción con 200', async () => {
     const r = await pub('/')
     expect(r.status).toBe(200)
     const html = await r.text()

@@ -15,7 +15,7 @@ beforeEach(async () => {
   cookie = await loginAs(app, deps)
 })
 
-const DEFAULT_VIEW = { siteName: '', locale: 'es', currentModel: null, historyDepth: 10, maxBranches: 20, maxForkDepth: 10, modelOverrides: {} }
+const DEFAULT_VIEW = { siteName: '', locale: 'es', currentModel: null, historyDepth: 10, maxBranches: 20, maxForkDepth: 10, modelOverrides: {}, construction: false, constructionText: 'Sitio en construcción', constructionNote: '' }
 
 const patch = (body: unknown, c = cookie) =>
   app.request('/api/settings', { method: 'PATCH', headers: { host: ADMIN, cookie: c, 'content-type': 'application/json' }, body: JSON.stringify(body) })

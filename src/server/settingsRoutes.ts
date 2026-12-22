@@ -25,6 +25,9 @@ const patchBody = z
     historyDepth: z.number().int().min(1).max(100),
     maxBranches: z.number().int().min(1).max(100),
     maxForkDepth: z.number().int().min(1).max(50),
+    construction: z.boolean(),
+    constructionText: z.string().trim().min(1).max(120),
+    constructionNote: z.string().trim().max(200),
     modelOverrides: z
       .record(z.string().max(300).refine((ref) => parseModelRef(ref) !== null, 'ModelRef inválido'), capabilityOverride)
       .refine((o) => Object.keys(o).length <= 500, 'demasiados modelos'),
@@ -33,7 +36,7 @@ const patchBody = z
   .strict()
 
 /**
- * `GET /api/settings` y `PATCH /api/settings`, con sesión: nombre del sitio e idioma, los límites del historial y las correcciones de capacidades por modelo;
+ * `GET /api/settings` y `PATCH /api/settings`, con sesión: nombre del sitio e idioma, «Sitio en construcción», los límites del historial y las correcciones de capacidades por modelo;
  * `currentModel` dice si la instalación ya eligió modelo. Bajar `maxBranches` o `maxForkDepth` por
  * debajo del árbol actual no toca nada: solo limita las ramas nuevas.
  */
@@ -49,6 +52,9 @@ export function createSettingsRoutes(deps: Pick<Deps, 'db' | 'config' | 'setting
     maxBranches: settings.get('maxBranches'),
     maxForkDepth: settings.get('maxForkDepth'),
     modelOverrides: settings.get('modelOverrides'),
+    construction: settings.get('construction'),
+    constructionText: settings.get('constructionText'),
+    constructionNote: settings.get('constructionNote'),
   })
   routes.get('/api/settings', (c) => c.json(view()))
   routes.patch('/api/settings', async (c) => {

@@ -1,17 +1,14 @@
-import { readFileSync } from 'node:fs'
-import { dirname, join } from 'node:path'
-import { fileURLToPath } from 'node:url'
 import { Hono, type Context } from 'hono'
 import type { Deps } from '../app.js'
 import { requireSession, type AuthEnv } from '../auth/routes.js'
 import type { VNode } from '../versions/store.js'
 import { isPage, pageUrl, renderPage, PAGE_CACHE_MAX, type PageCache, type PageResult, type SiteInfo } from './render.js'
 import { formsPublicApp } from './forms.js'
+import { CONSTRUCTION_HEADERS, constructionPage, constructionResponse } from './construction.js'
+import { isOwner, openOwnerLink } from './ownerAccess.js'
 import { createPreviewToken, verifyPreviewToken, type PreviewTarget } from './previewToken.js'
 import { ProposalStore } from '../proposals/store.js'
 import { rewriteCss, rewriteHtml } from './previewRewrite.js'
-
-const PLACEHOLDER = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'placeholder.html'), 'utf8')
 
 export const SITE_CSP =
   "default-src 'self'; img-src 'self' data: https:; font-src 'self' https://fonts.gstatic.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; script-src 'self'; base-uri 'self'; form-action 'self'"
@@ -51,31 +48,59 @@ function sitemap(node: VNode | null, base: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}</urlset>\n`
 }
 
-/** Host público: sirve el nodo publicado; sin publicado, `/` es la página en construcción y lo demás 404. Nunca pone cookies. */
-export function siteApp(deps: Deps): Hono {
-  const app = new Hono()
+/** `node`: lo que se sirve en este pedido (el publicado; para el dueño en construcción, quizá el borrador). */
+type SiteEnv = { Variables: { node: VNode | null } }
+
+/**
+ * Host público. Con «Sitio en construcción» encendido, todo pedido recibe esa página con 503 (y un
+ * `robots.txt` que prohíbe todo), salvo el del dueño (ver `ownerAccess.ts`), que ve el publicado o, si
+ * no hay, el borrador, sin caché ni indexación. Apagado, sirve el nodo publicado; sin publicado, `/`
+ * es la página en construcción y lo demás 404. La única cookie que pone es la del dueño, en `/_owner`.
+ */
+export function siteApp(deps: Deps): Hono<SiteEnv> {
+  const app = new Hono<SiteEnv>()
   const base = { 'Content-Security-Policy': SITE_CSP, 'X-Content-Type-Options': 'nosniff', 'Cache-Control': 'no-cache' }
   const plain = (c: Context, body: string, contentType: string) => c.body(body, 200, { ...base, 'Content-Type': contentType })
 
-  app.route('/', formsPublicApp(deps))
+  // Va antes que cualquier otra ruta: nada del sitio (recursos, formularios, sitemap) queda afuera.
+  app.use('*', async (c, next) => {
+    const opened = openOwnerLink(deps, c)
+    if (opened) return opened
+    if (!deps.settings.get('construction')) {
+      c.set('node', deps.store.published())
+      return next()
+    }
+    if (c.req.path === '/robots.txt') {
+      return c.body('User-agent: *\nDisallow: /\n', 200, { ...CONSTRUCTION_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' })
+    }
+    const node = isOwner(deps, c) ? (deps.store.published() ?? deps.store.draft()) : null
+    if (!node) return constructionResponse(deps.settings)
+    c.set('node', node)
+    await next()
+    c.res.headers.set('Cache-Control', 'private, no-store')
+    c.res.headers.set('X-Robots-Tag', 'noindex')
+    c.res.headers.set('Vary', 'Cookie')
+  })
+
+  app.route('/', formsPublicApp(deps, { node: (c: Context<SiteEnv>) => c.get('node') }))
   app.get('/sitemap.xml', (c) => {
-    const node = deps.store.published()
+    const node = c.get('node')
     if (node && 'sitemap.xml' in node.manifest) return serveNode(c, node)
     return plain(c, sitemap(node, siteInfo(deps).url), 'application/xml; charset=utf-8')
   })
   app.get('/robots.txt', (c) => {
-    const node = deps.store.published()
+    const node = c.get('node')
     if (node && 'robots.txt' in node.manifest) return serveNode(c, node)
     return plain(c, `User-agent: *\nAllow: /\nSitemap: ${siteInfo(deps).url}/sitemap.xml\n`, 'text/plain; charset=utf-8')
   })
   app.get('*', (c) => {
-    const node = deps.store.published()
+    const node = c.get('node')
     if (!node && rawPath(c) !== '/') return c.text('Not found', 404, base)
-    if (!node) return c.html(PLACEHOLDER, 200, base)
+    if (!node) return c.html(constructionPage(deps.settings, { noindex: false }), 200, base)
     return serveNode(c, node)
   })
 
-  // HTML renderizado del publicado. Un Map nuevo por (nodo, datos del sitio): un render en curso
+  // HTML renderizado del nodo servido. Un Map nuevo por (nodo, datos del sitio): un render en curso
   // escribe en el Map que tomó antes de esperar, así nunca contamina la caché de otro publicado.
   let current: { key: string; map: PageCache } = { key: '', map: new Map() }
   async function serveNode(c: Context, node: VNode): Promise<Response> {

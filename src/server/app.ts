@@ -8,6 +8,7 @@ import { createProviderRoutes, type ProviderKeys } from './llm/keys.js'
 import type { VersionStore } from './versions/store.js'
 import { createModelRoutes, type LlmRegistry } from './llm/providers.js'
 import { previewApp, siteApp } from './site/serve.js'
+import { createOwnerRoutes } from './site/ownerAccess.js'
 import { submissionsApp } from './site/forms.js'
 import type { Engine } from './chat/engine.js'
 import { createChatRoutes } from './chat/routes.js'
@@ -36,6 +37,7 @@ function createAdmin(deps: Deps, { web, testRoutes = false }: AppOptions): Hono 
   admin.route('/', createProviderRoutes(deps))
   admin.route('/', createModelRoutes(deps))
   admin.route('/', previewApp(deps))
+  admin.route('/', createOwnerRoutes(deps))
   admin.route('/', submissionsApp(deps))
   admin.route('/', createChatRoutes(deps))
   admin.route('/', createProposalRoutes(deps))

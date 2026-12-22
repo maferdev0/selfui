@@ -4,6 +4,7 @@ import { z } from 'zod'
 import type { Deps } from '../app.js'
 import { clientIp, requireSession, type AuthEnv } from '../auth/routes.js'
 import { RateLimiter } from '../auth/ratelimit.js'
+import type { VNode } from '../versions/store.js'
 import { FORM_NAME, FORMS_DIR, parseFormDef, type FormDef } from './formDef.js'
 
 const MAX_BODY = 64 * 1024
@@ -92,8 +93,8 @@ async function readBody(c: Context): Promise<{ body: Record<string, unknown> } |
   return { status: 400 }
 }
 
-/** `POST /_forms/:name` público: valida contra la definición del nodo publicado. Único `_…` accesible, y solo por POST. */
-export function formsPublicApp(deps: Deps, opts: { maxRows?: number } = {}): Hono {
+/** `POST /_forms/:name` público: valida contra la definición del nodo que se sirve (el publicado, salvo que `node` diga otro). Único `_…` accesible, y solo por POST. */
+export function formsPublicApp(deps: Deps, opts: { maxRows?: number; node?: (c: Context) => VNode | null } = {}): Hono {
   const maxRows = opts.maxRows ?? MAX_SUBMISSIONS
   const app = new Hono()
   const limiter = new RateLimiter(5, 10 * 60 * 1000)
@@ -101,7 +102,7 @@ export function formsPublicApp(deps: Deps, opts: { maxRows?: number } = {}): Hon
 
   app.post('/_forms/:name', async (c) => {
     const name = c.req.param('name')
-    const node = deps.store.published()
+    const node = opts.node ? opts.node(c) : deps.store.published()
     const hash = node && FORM_NAME.test(name) ? node.manifest[`${FORMS_DIR}${name}.json`] : undefined
     if (!hash) return c.json({ ok: false, error: 'not found' }, 404)
     const parsed = parseFormDef(deps.store.getBlob(hash).toString('utf8'))

@@ -11,6 +11,10 @@ export interface SettingsMap {
   currentModel: string | null
   currentEffort: 'low' | 'medium' | 'high'
   modelOverrides: CapabilityOverrides
+  /** «Sitio en construcción»: los visitantes ven esa página en vez del sitio. */
+  construction: boolean
+  constructionText: string
+  constructionNote: string
 }
 
 const DEFAULTS: SettingsMap = {
@@ -23,6 +27,9 @@ const DEFAULTS: SettingsMap = {
   currentModel: null,
   currentEffort: 'medium',
   modelOverrides: {},
+  construction: true,
+  constructionText: 'Sitio en construcción',
+  constructionNote: '',
 }
 
 export class Settings {
