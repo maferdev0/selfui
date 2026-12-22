@@ -48,7 +48,8 @@ export interface UseVersions {
   undo: () => Promise<boolean>
   redo: () => Promise<boolean>
   goto: (id: string) => Promise<boolean>
-  publish: (id: string) => Promise<boolean>
+  /** Publica y, en el mismo pedido, deja «Sitio en construcción» como se eligió. */
+  publish: (id: string, construction: boolean) => Promise<boolean>
   pin: (id: string, on: boolean) => Promise<boolean>
   archive: (id: string) => Promise<boolean>
   prunePreview: () => Promise<{ depth: number; count: number } | null>
@@ -113,7 +114,7 @@ export function useVersions(tick: unknown, onDraftMoved: () => void): UseVersion
   const undo = useCallback(() => run(() => post('/api/versions/undo'), true), [run])
   const redo = useCallback(() => run(() => post('/api/versions/redo'), true), [run])
   const goto = useCallback((id: string) => run(() => post(`/api/versions/${enc(id)}/goto`), true), [run])
-  const publish = useCallback((id: string) => run(() => post(`/api/versions/${enc(id)}/publish`)), [run])
+  const publish = useCallback((id: string, construction: boolean) => run(() => post(`/api/versions/${enc(id)}/publish`, { construction })), [run])
   const pin = useCallback((id: string, on: boolean) => run(() => post(`/api/versions/${enc(id)}/pin`, { on })), [run])
   const archive = useCallback((id: string) => run(() => post(`/api/versions/${enc(id)}/archive`)), [run])
   const prune = useCallback(() => run(() => post('/api/versions/prune')), [run])

@@ -29,7 +29,7 @@ describe('/api/settings', () => {
   it('PATCH guarda nombre (recortado) e idioma', async () => {
     const r = await patch({ siteName: '  Taller Mafer ', locale: 'en' })
     expect(r.status).toBe(200)
-    expect(await r.json()).toEqual({ ...DEFAULT_VIEW, siteName: 'Taller Mafer', locale: 'en' })
+    expect(await r.json()).toEqual({ ...DEFAULT_VIEW, siteName: 'Taller Mafer', locale: 'en', constructionText: 'Site under construction' })
     expect(deps.settings.get('locale')).toBe('en')
     expect(await (await patch({ siteName: 'Otro' })).json()).toMatchObject({ siteName: 'Otro', locale: 'en' })
   })

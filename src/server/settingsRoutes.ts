@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { z } from 'zod'
 import type { Deps } from './app.js'
 import { requireSession, type AuthEnv } from './auth/routes.js'
+import { constructionText } from './site/construction.js'
 import { parseModelRef } from './llm/capabilities.js'
 
 /** Corrección de capacidades de un modelo: solo las claves conocidas, cada una de su tipo. */
@@ -53,7 +54,7 @@ export function createSettingsRoutes(deps: Pick<Deps, 'db' | 'config' | 'setting
     maxForkDepth: settings.get('maxForkDepth'),
     modelOverrides: settings.get('modelOverrides'),
     construction: settings.get('construction'),
-    constructionText: settings.get('constructionText'),
+    constructionText: constructionText(settings),
     constructionNote: settings.get('constructionNote'),
   })
   routes.get('/api/settings', (c) => c.json(view()))

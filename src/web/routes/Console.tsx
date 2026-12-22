@@ -1,5 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useState, type MouseEvent, type ReactNode } from 'react'
-import { api, ApiError, type SettingsView } from '../api'
+import { api, type SettingsView } from '../api'
 import { useT } from '../i18n'
 import { openSite } from '../openSite'
 import { PHONE, useMedia } from '../ui/breakpoints'
@@ -107,7 +107,6 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
   const chat = useChat()
   const versions = useVersions(`${chat.nodeTick}:${chat.running}`, chat.refreshState)
   const [publishId, setPublishId] = useState<string | null>(null)
-  const [modeError, setModeError] = useState<string | null>(null)
   const phone = useMedia(PHONE)
   const toast = useToast()
   const [branchDialog, setBranchDialog] = useState(false)
@@ -165,24 +164,23 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
     if (!(await openSite())) toast(t('nav.viewSite.failed'), 'error')
   }
 
-  /** Publica y deja el modo como se eligió. Se enciende antes de publicar y se apaga después: así nadie ve lo que no corresponde. */
-  const publish = async (construction: boolean) => {
+  // Al abrir el diálogo se vuelve a pedir el modo: pudo cambiar en otra pestaña u otro dispositivo.
+  const [freshMode, setFreshMode] = useState<boolean | null>(null)
+  useEffect(() => {
+    setFreshMode(null)
     if (!publishId) return
-    setModeError(null)
-    const setMode = async () => {
-      try {
-        await api('/api/settings', { method: 'PATCH', json: { construction } })
-        onSettingsChanged()
-        return true
-      } catch (e) {
-        setModeError(e instanceof ApiError ? (e.code ?? `HTTP ${e.status}`) : 'offline')
-        return false
-      }
+    let live = true
+    api<SettingsView>('/api/settings').then(
+      (s) => live && setFreshMode(s.construction),
+      () => {}, // Sin respuesta queda el último conocido; igual se publica con lo que muestra el diálogo.
+    )
+    return () => {
+      live = false
     }
-    const change = construction !== settings.construction
-    if (change && construction && !(await setMode())) return
-    if (!(await versions.publish(publishId))) return
-    if (change && !construction && !(await setMode())) return
+  }, [publishId])
+  const publish = async (construction: boolean) => {
+    if (!publishId || !(await versions.publish(publishId, construction))) return
+    onSettingsChanged()
     setPublishId(null)
   }
   const publishNode = publishId ? (versions.byId.get(publishId) ?? null) : null
@@ -295,6 +293,7 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
           ) : (
             <Settings
               focus={anchor}
+              live={settings}
               onSaved={() => {
                 onSettingsChanged()
                 void versions.refresh()
@@ -308,11 +307,10 @@ export function Console({ settings, onLogout, onSettingsChanged }: { settings: S
       <PublishDialog
         node={publishNode}
         published={versions.published}
-        construction={settings.construction}
-        error={versions.error ?? modeError}
+        construction={freshMode ?? settings.construction}
+        error={versions.error}
         onClose={() => {
           setPublishId(null)
-          setModeError(null)
           versions.dismissError()
         }}
         onConfirm={publish}

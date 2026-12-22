@@ -202,6 +202,41 @@ describe('publicar', () => {
     expect(await res.json()).toEqual({ error: 'has_errors' })
     expect(deps.store.published()!.id).toBe(a.id)
   })
+  it('con `construction` cambia el modo y publica a la vez; sin él, el modo queda como estaba', async () => {
+    const [a, b] = await linear()
+    expect((await call('POST', `/api/versions/${a.id}/publish`, { construction: true })).status).toBe(200)
+    expect([deps.store.published()!.id, deps.settings.get('construction')]).toEqual([a.id, true])
+    expect((await call('POST', `/api/versions/${b.id}/publish`)).status).toBe(200)
+    expect([deps.store.published()!.id, deps.settings.get('construction')]).toEqual([b.id, true])
+    expect((await call('POST', `/api/versions/${a.id}/publish`, { construction: false })).status).toBe(200)
+    expect([deps.store.published()!.id, deps.settings.get('construction')]).toEqual([a.id, false])
+  })
+  it('todo o nada: si algo falla, ni se publica ni cambia el modo', async () => {
+    const [a, b] = await linear()
+    deps.store.publish(a.id)
+    const same = () => expect([deps.store.published()!.id, deps.settings.get('construction')]).toEqual([a.id, false])
+    for (const bad of [{ construction: 'no' }, { construction: true, otro: 1 }, []]) {
+      expect((await call('POST', `/api/versions/${b.id}/publish`, bad)).status).toBe(400)
+      same()
+    }
+    const broken = await commitSite(deps.store, { 'index.html': '{% if %}roto' })
+    expect((await call('POST', `/api/versions/${broken.id}/publish`, { construction: true })).status).toBe(409)
+    expect((await call('POST', '/api/versions/nada/publish', { construction: true })).status).toBe(404)
+    same()
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    // Falla después de haber hecho la otra mitad: el modo, y después publicar.
+    for (const half of ['mode', 'publish'] as const) {
+      const publish = deps.store.publish.bind(deps.store)
+      const set = deps.settings.set.bind(deps.settings)
+      const spy =
+        half === 'mode'
+          ? vi.spyOn(deps.settings, 'set').mockImplementation((...args) => { set(...args); throw new Error('disco') })
+          : vi.spyOn(deps.store, 'publish').mockImplementation((id) => { publish(id); throw new Error('disco') })
+      expect((await call('POST', `/api/versions/${b.id}/publish`, { construction: true })).status).toBe(500)
+      spy.mockRestore()
+      same()
+    }
+  })
   it('id desconocido → 404', async () => {
     expect((await call('POST', '/api/versions/nada/publish')).status).toBe(404)
   })

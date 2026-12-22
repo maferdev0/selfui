@@ -11,6 +11,7 @@ import type { Models } from '../../src/web/chat/ModelPicker'
 import { AppearanceSection, Settings } from '../../src/web/routes/Settings'
 import { PublishDialog } from '../../src/web/versions/dialogs'
 import type { VersionNode } from '../../src/web/versions/useVersions'
+import type { SettingsView } from '../../src/web/api'
 import { openSite } from '../../src/web/openSite'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -420,6 +421,56 @@ describe('Sitio en construcción', () => {
     expect(onConfirm).toHaveBeenCalledWith(false)
   })
 
+  it('si el modo cambió en otro lado, el diálogo lo muestra al enterarse, pero no pisa lo ya elegido', async () => {
+    const node = { id: 'abcdef12', summary: 'Portada', createdAt: 1, hasErrors: false } as VersionNode
+    let set!: (on: boolean) => void
+    function Harness() {
+      const [on, setOn] = useState(true)
+      set = setOn
+      return <PublishDialog node={node} published={null} construction={on} error={null} onClose={() => {}} onConfirm={async () => {}} />
+    }
+    render(<Harness />)
+    act(() => set(false))
+    expect(radio('Apagado').checked).toBe(true)
+    click(radio('Encendido'))
+    act(() => set(true))
+    act(() => set(false))
+    expect(radio('Encendido').checked).toBe(true)
+  })
+
+  it('guardar el nombre con Ajustes abierto no deshace el modo elegido al publicar', async () => {
+    const server = { siteName: 'Taller', locale: 'es' as const, currentModel: 'fake:basic', historyDepth: 10, maxBranches: 20, maxForkDepth: 10, modelOverrides: {}, construction: false, constructionText: 'Sitio en construcción', constructionNote: '' }
+    const patches: unknown[] = []
+    vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
+      if (url !== '/api/settings') return json(url.startsWith('/api/models') ? { models: [], hidden: [], current: null } : [])
+      if (init?.method === 'PATCH') patches.push(JSON.parse(String(init.body)))
+      return json({ ...server, ...(patches.at(-1) as object | undefined) })
+    }))
+    let refreshed!: (s: typeof server) => void
+    function Harness() {
+      const [live, setLive] = useState(server)
+      refreshed = setLive
+      return <Settings focus={null} live={live} onSaved={() => {}} />
+    }
+    render(<Harness />)
+    await flush()
+    expect(radio('Apagado').checked).toBe(true)
+    // El diálogo de publicar lo enciende y la consola vuelve a pedir los ajustes.
+    server.construction = true
+    act(() => refreshed({ ...server }))
+    expect(radio('Encendido').checked).toBe(true)
+    const form = radio('Encendido').closest('form')!
+    const name = form.querySelector('input')!
+    act(() => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(name, 'Otro nombre')
+      name.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    await act(async () => void form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
+    await flush()
+    expect(patches).toEqual([{ siteName: 'Otro nombre' }])
+    expect(radio('Encendido').checked).toBe(true)
+  })
+
   it('en Ajustes → Sitio se cambia el modo y los textos; un texto vacío no se manda', async () => {
     let settings = { siteName: 'Taller', locale: 'es', currentModel: 'fake:basic', historyDepth: 10, maxBranches: 20, maxForkDepth: 10, modelOverrides: {}, construction: true, constructionText: 'Sitio en construcción', constructionNote: '' }
     const patches: unknown[] = []
@@ -431,7 +482,7 @@ describe('Sitio en construcción', () => {
       }
       return json(settings)
     }))
-    render(<Settings focus={null} onSaved={() => {}} />)
+    render(<Settings focus={null} live={settings as SettingsView} onSaved={() => {}} />)
     await flush()
     expect(radio('Encendido').checked).toBe(true)
     const form = radio('Encendido').closest('form')!
@@ -452,6 +503,6 @@ describe('Sitio en construcción', () => {
     click(radio('Apagado'))
     await act(async () => void form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })))
     await flush()
-    expect(patches).toEqual([{ siteName: 'Taller', locale: 'es', construction: false, constructionText: 'Volvemos pronto', constructionNote: 'En marzo' }])
+    expect(patches).toEqual([{ construction: false, constructionText: 'Volvemos pronto', constructionNote: 'En marzo' }])
   })
 })

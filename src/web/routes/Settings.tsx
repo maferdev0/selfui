@@ -42,9 +42,10 @@ const errorCode = (e: unknown) => (e instanceof ApiError ? (e.code ?? `HTTP ${e.
 
 /**
  * Ajustes de la consola en una hoja con secciones numeradas: sitio, proveedores, modelos, historial y
- * cuenta. Cada sección guarda por su cuenta. `focus` lleva a una sección (p. ej. el historial).
+ * cuenta. Cada sección guarda por su cuenta. `focus` lleva a una sección (p. ej. el historial). `live`:
+ * los ajustes que tiene la consola; se renuevan cuando algo de afuera (publicar) cambia el modo.
  */
-export function Settings({ focus, onSaved }: { focus: string | null; onSaved: () => void }) {
+export function Settings({ focus, live, onSaved }: { focus: string | null; live: SettingsView; onSaved: () => void }) {
   const t = useT()
   const [settings, setSettings] = useState<SettingsView | null>(null)
   const [failed, setFailed] = useState(false)
@@ -60,6 +61,8 @@ export function Settings({ focus, onSaved }: { focus: string | null; onSaved: ()
   useEffect(() => {
     void load()
   }, [load])
+
+  useEffect(() => setSettings((s) => (s ? { ...s, construction: live.construction } : s)), [live])
 
   // Al llegar con un destino (p. ej. desde el aviso de bifurcación), la sección a la vista y con foco.
   useEffect(() => {
@@ -159,13 +162,17 @@ export function AppearanceSection() {
 
 type Patch = (body: Partial<SettingsView>) => Promise<SettingsView>
 
+type SiteFields = Pick<SettingsView, 'siteName' | 'locale' | 'construction' | 'constructionText' | 'constructionNote'>
+
 function SiteSection({ settings, patch }: { settings: SettingsView; patch: Patch }) {
   const t = useT()
-  const [siteName, setSiteName] = useState(settings.siteName)
-  const [locale, setLocale] = useState<Locale>(settings.locale)
-  const [construction, setConstruction] = useState(settings.construction)
-  const [text, setText] = useState(settings.constructionText)
-  const [note, setNote] = useState(settings.constructionNote)
+  // Solo lo que se tocó: es lo único que se manda, así guardar un campo nunca pisa los otros con una
+  // copia vieja. Lo demás se muestra como está guardado.
+  const [edits, setEdits] = useState<Partial<SiteFields>>({})
+  const edit = (change: Partial<SiteFields>) => setEdits((e) => ({ ...e, ...change }))
+  const { siteName, locale, construction, constructionText: text, constructionNote: note } = { ...settings, ...edits }
+  // El modo cambió en otro lado (al publicar): vale ese, no una elección anterior sin guardar.
+  useEffect(() => setEdits(({ construction: _, ...rest }) => rest), [settings.construction])
   const [error, setError] = useState<string | null>(null)
   const [textError, setTextError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -180,7 +187,8 @@ function SiteSection({ settings, patch }: { settings: SettingsView; patch: Patch
     if (noName || noText) return
     setBusy(true)
     try {
-      await patch({ siteName: siteName.trim(), locale, construction, constructionText: text.trim(), constructionNote: note.trim() })
+      await patch(Object.fromEntries(Object.entries(edits).map(([k, v]) => [k, typeof v === 'string' ? v.trim() : v])))
+      setEdits({})
       setSaved(true)
     } catch (err) {
       setError(t('settings.error.save', { code: errorCode(err) }))
@@ -191,20 +199,20 @@ function SiteSection({ settings, patch }: { settings: SettingsView; patch: Patch
   return (
     <Section id="settings-site" title={t('setup.site')}>
       <form className="grid max-w-[26rem] gap-5" onSubmit={save} noValidate>
-        <TextField label={t('setup.siteName')} error={error} value={siteName} onChange={(e) => setSiteName(e.target.value)} />
+        <TextField label={t('setup.siteName')} error={error} value={siteName} onChange={(e) => edit({ siteName: e.target.value })} />
         <Choice<Locale>
           legend={t('settings.siteLocale')}
           name="settings-locale"
           value={locale}
-          onChange={setLocale}
+          onChange={(locale) => edit({ locale })}
           options={[
             { value: 'es', label: t('locale.es') },
             { value: 'en', label: t('locale.en') },
           ]}
         />
-        <ConstructionChoice value={construction} onChange={setConstruction} name="settings-construction" />
-        <TextField label={t('construction.text')} error={textError} value={text} maxLength={120} onChange={(e) => setText(e.target.value)} />
-        <TextField label={t('construction.note')} value={note} maxLength={200} onChange={(e) => setNote(e.target.value)} />
+        <ConstructionChoice value={construction} onChange={(construction) => edit({ construction })} name="settings-construction" />
+        <TextField label={t('construction.text')} error={textError} value={text} maxLength={120} onChange={(e) => edit({ constructionText: e.target.value })} />
+        <TextField label={t('construction.note')} value={note} maxLength={200} onChange={(e) => edit({ constructionNote: e.target.value })} />
         <div className="flex items-center gap-4">
           <Button type="submit" variant="secondary" busy={busy}>
             {t('settings.save')}

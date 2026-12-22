@@ -8,6 +8,8 @@ import { isDerived } from '../site/validate.js'
 import { liveExtraManifests, prune, prunePreview } from './prune.js'
 import type { VNode } from './store.js'
 
+/** Publicar puede traer cómo queda «Sitio en construcción»; sin cuerpo, el modo no cambia. */
+const publishBody = z.object({ construction: z.boolean().optional() }).strict()
 const pinBody = z.object({ on: z.boolean() })
 /** Profundidad pedida para la vista previa de la poda: entera, 1–100. */
 const depthParam = z
@@ -132,13 +134,27 @@ export function createVersionRoutes(deps: Pick<Deps, 'db' | 'config' | 'engine' 
     return c.json({ draft: draftView(store.goto(id, { allowArchived: false })) })
   })
 
-  routes.post('/api/versions/:id/publish', (c) => {
+  /** El modo y la publicación van en una transacción: o quedan los dos, o ninguno. */
+  routes.post('/api/versions/:id/publish', async (c) => {
+    const text = await c.req.text()
+    let raw: unknown = {}
+    try {
+      if (text !== '') raw = JSON.parse(text)
+    } catch {
+      return c.json({ error: 'invalid input' }, 400)
+    }
+    const body = publishBody.safeParse(raw)
+    if (!body.success) return c.json({ error: 'invalid input' }, 400)
+    const { construction } = body.data
     const refused = busy(c)
     if (refused) return refused
     const node = store.get(c.req.param('id'))
     if (!node) return notFound(c)
     if (node.hasErrors) return c.json({ error: 'has_errors' }, 409)
-    store.publish(node.id)
+    deps.db.transaction(() => {
+      if (construction !== undefined) settings.set('construction', construction)
+      store.publish(node.id)
+    })()
     return c.json({ publishedId: node.id })
   })
 

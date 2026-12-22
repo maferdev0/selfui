@@ -97,8 +97,8 @@ sesión lleva `Secure`: por HTTP no se puede mantener la sesión (la única exce
 ### Sitio en construcción
 
 Viene encendido en una instalación nueva (al actualizar una que ya había publicado, queda apagado).
-Se cambia en **Ajustes → Sitio** o en el propio diálogo de **Publicar**; el texto y un segundo
-renglón opcional se editan en Ajustes.
+Se cambia en **Ajustes → Sitio** o en el propio diálogo de **Publicar**; el texto (de
+fábrica, en el idioma por defecto de la consola) y un segundo renglón opcional se editan en Ajustes.
 
 - **Visitantes y buscadores**: cualquier dirección del dominio público responde la página con estado
   503, `Retry-After: 3600`, `X-Robots-Tag: noindex, nofollow, noarchive` y sin caché. `robots.txt`
@@ -107,6 +107,7 @@ renglón opcional se editan en Ajustes.
 - **Vos**: **Ver el sitio**, al pie de la barra lateral, abre el sitio en otra pestaña con tu acceso
   (12 horas en ese navegador). Muestra la versión publicada o, si no hay, el borrador. Cerrar sesión,
   cambiar la contraseña o recuperar el acceso lo cortan.
+- Los formularios que mandes mientras ves el sitio así llegan a **Envíos** como cualquier otro.
 - Si delante hay una CDN que guardó archivos del sitio mientras estaba a la vista, puede seguir
   entregándolos hasta que venzan: vaciá su caché al encender el modo.
 - Un monitor que mire el dominio público va a ver el 503; usá `/_health`, que responde 200 siempre.

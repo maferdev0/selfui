@@ -95,6 +95,25 @@ describe('sitio en construcción: visitantes', () => {
     expect(await r.text()).toBe('User-agent: *\nDisallow: /\n')
   })
 
+  it('robots.txt solo por GET y HEAD; con otro método, la página en construcción', async () => {
+    expect((await req(SITE, '/robots.txt', { method: 'HEAD' })).status).toBe(200)
+    for (const method of ['POST', 'PUT', 'DELETE', 'OPTIONS']) await expectConstruction(await req(SITE, '/robots.txt', { method }), method)
+  })
+
+  it('sin personalizar, el texto sigue al idioma por defecto; personalizado, no', async () => {
+    const cookie = await loginAs(app, deps)
+    const view = async () => ((await (await req(ADMIN, '/api/settings', { headers: { cookie } })).json()) as { constructionText: string }).constructionText
+    await post('/api/settings', cookie, { locale: 'en' }, 'PATCH')
+    expect(await view()).toBe('Site under construction')
+    const html = await (await pub('/')).text()
+    expect(html).toContain('<html lang="en">')
+    expect(html).toContain('<h1>Site under construction</h1>')
+    await post('/api/settings', cookie, { constructionText: 'Volvemos pronto' }, 'PATCH')
+    expect(await view()).toBe('Volvemos pronto')
+    await post('/api/settings', cookie, { locale: 'es' }, 'PATCH')
+    expect(await view()).toBe('Volvemos pronto')
+  })
+
   it('/_health no cambia', async () => {
     const r = await pub('/_health')
     expect([r.status, await r.text()]).toEqual([200, 'ok'])

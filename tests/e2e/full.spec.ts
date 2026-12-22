@@ -212,3 +212,37 @@ test('encender el modo en Ajustes con texto propio: visitantes, dueño y, al cer
   await expect(site.getByRole('heading', { name: long })).toBeVisible()
   await site.close()
 })
+
+test('el modo elegido al publicar no se deshace al guardar otra cosa en Ajustes, y el diálogo muestra el modo de ahora', async () => {
+  await page.getByLabel(/usuario/i).fill('martin')
+  await page.getByLabel('Contraseña', { exact: true }).fill('una-clave-larga')
+  await page.getByRole('button', { name: 'Entrar' }).click()
+  const mode = (on?: boolean) =>
+    page.evaluate(async (v) => {
+      const init = v === undefined ? {} : { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ construction: v }) }
+      return ((await (await fetch('/api/settings', init)).json()) as { construction: boolean }).construction
+    }, on)
+  const gear = page.locator('#console-sidebar').getByRole('link', { name: 'Ajustes' })
+  await expect(gear).toBeVisible()
+  await nav('Chat').click() // al entrar vuelve a Ajustes, donde se había cerrado la sesión
+  // La consola cargó con el modo encendido; otro dispositivo lo apaga.
+  expect(await mode()).toBe(true)
+  await mode(false)
+  await gear.click()
+  const section = page.locator('form').filter({ has: page.getByLabel('Nombre del sitio') })
+  await expect(section.getByRole('radio', { name: 'Apagado' })).toBeChecked()
+
+  await page.getByRole('button', { name: 'Publicar', exact: true }).click()
+  const dialog = page.getByRole('dialog', { name: 'Publicar esta versión' })
+  await expect(dialog.getByRole('radio', { name: 'Apagado' })).toBeChecked()
+  await dialog.getByRole('radio', { name: 'Encendido' }).check()
+  await dialog.getByRole('button', { name: 'Publicar ahora' }).click()
+  await expect(dialog).toBeHidden()
+  expect(await mode()).toBe(true)
+
+  await expect(section.getByRole('radio', { name: 'Encendido' })).toBeChecked()
+  await section.getByLabel('Nombre del sitio').fill('Taller Sur')
+  await section.getByRole('button', { name: 'Guardar' }).click()
+  await expect(section.getByText('Guardado', { exact: true })).toBeVisible()
+  expect(await mode()).toBe(true)
+})

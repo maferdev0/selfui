@@ -34,7 +34,7 @@ function VersionLine({ node }: { node: VersionNode }) {
 interface PublishDialogProps {
   node: VersionNode | null
   published: VersionNode | null
-  /** «Sitio en construcción» está encendido ahora. */
+  /** «Sitio en construcción» está encendido ahora (puede llegar corregido con el diálogo abierto). */
   construction: boolean
   error: string | null
   onClose: () => void
@@ -46,9 +46,10 @@ interface PublishDialogProps {
 export function PublishDialog({ node, published, construction, error, onClose, onConfirm }: PublishDialogProps) {
   const t = useT()
   const [busy, setBusy] = useState(false)
-  const [mode, setMode] = useState(construction)
-  // Al abrir (y si cambia mientras está abierto) vale el modo guardado; cancelar no cambia nada.
-  useEffect(() => setMode(construction), [node?.id, construction])
+  // Lo elegido acá; hasta que se toca, vale el modo guardado. Cancelar no cambia nada.
+  const [choice, setChoice] = useState<boolean | null>(null)
+  useEffect(() => setChoice(null), [node?.id])
+  const mode = choice ?? construction
   return (
     <Dialog
       open={node !== null}
@@ -88,7 +89,7 @@ export function PublishDialog({ node, published, construction, error, onClose, o
           ) : !published ? (
             <p className="meta">{t('versions.publish.first')}</p>
           ) : null}
-          <ConstructionChoice value={mode} onChange={setMode} name="publish-construction" />
+          <ConstructionChoice value={mode} onChange={setChoice} name="publish-construction" />
           <DialogError error={error} />
         </div>
       ) : null}

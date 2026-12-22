@@ -13,7 +13,8 @@ export interface SettingsMap {
   modelOverrides: CapabilityOverrides
   /** «Sitio en construcción»: los visitantes ven esa página en vez del sitio. */
   construction: boolean
-  constructionText: string
+  /** null: sin personalizar, vale el texto de fábrica en el idioma por defecto (`constructionText()`). */
+  constructionText: string | null
   constructionNote: string
 }
 
@@ -28,7 +29,7 @@ const DEFAULTS: SettingsMap = {
   currentEffort: 'medium',
   modelOverrides: {},
   construction: true,
-  constructionText: 'Sitio en construcción',
+  constructionText: null,
   constructionNote: '',
 }
 

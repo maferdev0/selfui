@@ -70,7 +70,7 @@ export function siteApp(deps: Deps): Hono<SiteEnv> {
       c.set('node', deps.store.published())
       return next()
     }
-    if (c.req.path === '/robots.txt') {
+    if (c.req.path === '/robots.txt' && ['GET', 'HEAD'].includes(c.req.method)) {
       return c.body('User-agent: *\nDisallow: /\n', 200, { ...CONSTRUCTION_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' })
     }
     const node = isOwner(deps, c) ? (deps.store.published() ?? deps.store.draft()) : null
