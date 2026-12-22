@@ -375,6 +375,80 @@
     font-size: var(--text-sm);
     color: var(--red-text);
   }
+  /* Bloq Mayús: en texto, no solo con color. */
+  .field-caps {
+    font-size: var(--text-sm);
+    color: var(--fg-2);
+  }
+  /* Contraseña con botón de ver: el botón ocupa un cuadrado del alto del campo (44 px con el dedo). */
+  .input-reveal-wrap {
+    position: relative;
+  }
+  .input.input-has-reveal {
+    padding-right: var(--control-h-lg);
+  }
+  .input-reveal {
+    position: absolute;
+    top: 0;
+    right: 0;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: var(--control-h-lg);
+    height: var(--control-h-lg);
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    color: var(--fg-3);
+    cursor: pointer;
+  }
+  .input-reveal:hover,
+  .input-reveal[aria-pressed='true'] {
+    color: var(--fg);
+  }
+  .input-reveal:focus-visible {
+    outline: 0;
+    box-shadow: inset 0 0 0 2px var(--focus);
+  }
+  /* Un comando para copiar (recuperar el acceso): monoespaciado, se corta en cualquier punto antes que desbordar. */
+  .command {
+    display: flex;
+    align-items: flex-start;
+    gap: var(--space-2);
+    padding: var(--space-2) var(--space-2) var(--space-2) var(--space-3);
+    border: var(--hairline) solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-subtle);
+  }
+  .command code {
+    flex: 1;
+    min-width: 0;
+    padding-top: 4px;
+    font-family: var(--font-mono);
+    font-size: var(--text-sm);
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+    color: var(--fg);
+  }
+  /* Acción de texto secundaria (p. ej. «Olvidé mi contraseña»). */
+  .text-action {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--fg-2);
+    font-size: var(--text-sm);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    cursor: pointer;
+  }
+  .text-action:hover {
+    color: var(--fg);
+  }
+  @media (pointer: coarse) {
+    .text-action {
+      min-height: 44px;
+    }
+  }
 
   /* Control segmentado (idioma, tema, esfuerzo, dispositivo): grupo con borde y el segmento elegido lleno. */
   .choice {

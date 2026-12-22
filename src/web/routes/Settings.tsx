@@ -3,7 +3,7 @@ import { api, ApiError, type Capabilities, type ModelEntry, type ModelList, type
 import { MODELS_CHANGED } from '../chat/ModelPicker'
 import { useLocale, useT, type Locale } from '../i18n'
 import { Button } from '../ui/Button'
-import { Choice, TextField } from '../ui/Field'
+import { Choice, PasswordField, TextField } from '../ui/Field'
 import { Notice } from '../ui/Notice'
 import { Section } from '../ui/Sheet'
 import { Stamp } from '../ui/Stamp'
@@ -540,9 +540,9 @@ function AccountSection() {
           </Notice>
         ) : null}
         {done ? <Notice mark={t('settings.saved')}>{t('settings.password.done')}</Notice> : null}
-        <TextField label={t('settings.password.current')} type="password" autoComplete="current-password" error={errors.current} value={current} onChange={(e) => setCurrent(e.target.value)} />
-        <TextField label={t('settings.password.next')} type="password" autoComplete="new-password" hint={t('install.password.hint')} error={errors.next} value={next} onChange={(e) => setNext(e.target.value)} />
-        <TextField label={t('settings.password.repeat')} type="password" autoComplete="new-password" error={errors.repeat} value={repeat} onChange={(e) => setRepeat(e.target.value)} />
+        <PasswordField label={t('settings.password.current')} autoComplete="current-password" error={errors.current} value={current} onChange={(e) => setCurrent(e.target.value)} />
+        <PasswordField label={t('settings.password.next')} autoComplete="new-password" hint={t('install.password.hint')} error={errors.next} value={next} onChange={(e) => setNext(e.target.value)} />
+        <PasswordField label={t('settings.password.repeat')} autoComplete="new-password" error={errors.repeat} value={repeat} onChange={(e) => setRepeat(e.target.value)} />
         <div>
           <Button type="submit" variant="secondary" busy={busy}>
             {t('settings.password.submit')}

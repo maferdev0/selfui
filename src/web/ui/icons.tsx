@@ -127,3 +127,15 @@ export const ChevronDown = ({ size = 12 }: { size?: number }) => (
     <path d="M3 4.5 6 7.5l3-3" />
   </svg>
 )
+export const EyeIcon = ({ size }: { size?: number }) => (
+  <Icon16 size={size}>
+    <path d="M1.5 8s2.5-4.5 6.5-4.5S14.5 8 14.5 8s-2.5 4.5-6.5 4.5S1.5 8 1.5 8z" />
+    <circle cx="8" cy="8" r="2" />
+  </Icon16>
+)
+export const EyeOffIcon = ({ size }: { size?: number }) => (
+  <Icon16 size={size}>
+    <path d="M6.2 3.8A6.6 6.6 0 0 1 8 3.5c4 0 6.5 4.5 6.5 4.5a12 12 0 0 1-1.9 2.4M10.1 10.1A2 2 0 0 1 5.9 5.9M4 4.9C2.4 6 1.5 8 1.5 8s2.5 4.5 6.5 4.5c1 0 2-.3 2.8-.7" />
+    <path d="M2 2l12 12" />
+  </Icon16>
+)

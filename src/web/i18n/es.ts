@@ -22,6 +22,8 @@ export const es = {
   'install.error.token': 'La clave de instalación no es válida.',
   'install.error.username': 'Poné un nombre de usuario.',
   'install.error.done': 'Ya hay un usuario creado. Entrá con él.',
+  'install.repeat': 'Repetir contraseña',
+  'install.error.repeat': 'No coincide con la contraseña.',
 
   'login.kicker': 'Acceso',
   'login.title': 'Entrar',
@@ -29,6 +31,22 @@ export const es = {
   'login.password': 'Contraseña',
   'login.submit': 'Entrar',
   'login.error': 'Usuario o contraseña incorrectos.',
+  'login.forgot': 'Olvidé mi contraseña',
+
+  'recover.title': 'Recuperar el acceso',
+  'recover.command': 'Comando para generar la clave',
+  'recover.copy': 'Copiar el comando',
+  'recover.key': 'Clave de recuperación',
+  'recover.password': 'Contraseña nueva',
+  'recover.submit': 'Guardar y entrar',
+  'recover.back': 'Volver a entrar',
+  'recover.error.empty': 'Pegá la clave de recuperación.',
+  'recover.error.key': 'La clave no es válida o venció.',
+  'recover.done': 'Contraseña nueva guardada. Tu usuario es {username}.',
+
+  'password.show': 'Mostrar contraseña',
+  'password.hide': 'Ocultar contraseña',
+  'password.capsLock': 'Bloq Mayús está activado.',
 
   'setup.kicker': 'Puesta en marcha',
   'setup.title': 'Proveedores, modelo y sitio',
@@ -218,6 +236,7 @@ export const es = {
 
   'dialog.close': 'Cerrar',
   'error.rate': 'Demasiados intentos. Esperá unos minutos.',
+  'error.rateIn': 'Demasiados intentos. Probá de nuevo en {minutes} min.',
   'error.generic': 'Algo falló ({status}).',
 
   'nav.label': 'Secciones',

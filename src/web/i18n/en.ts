@@ -23,6 +23,8 @@ export const en: Record<MessageKey, string> = {
   'install.error.token': 'The installation key is not valid.',
   'install.error.username': 'Enter a username.',
   'install.error.done': 'A user already exists. Sign in with it.',
+  'install.repeat': 'Repeat password',
+  'install.error.repeat': 'Does not match the password.',
 
   'login.kicker': 'Access',
   'login.title': 'Sign in',
@@ -30,6 +32,22 @@ export const en: Record<MessageKey, string> = {
   'login.password': 'Password',
   'login.submit': 'Sign in',
   'login.error': 'Wrong username or password.',
+  'login.forgot': 'Forgot password',
+
+  'recover.title': 'Recover access',
+  'recover.command': 'Command that generates the key',
+  'recover.copy': 'Copy command',
+  'recover.key': 'Recovery key',
+  'recover.password': 'New password',
+  'recover.submit': 'Save and sign in',
+  'recover.back': 'Back to sign in',
+  'recover.error.empty': 'Paste the recovery key.',
+  'recover.error.key': 'The key is not valid or has expired.',
+  'recover.done': 'New password saved. Your username is {username}.',
+
+  'password.show': 'Show password',
+  'password.hide': 'Hide password',
+  'password.capsLock': 'Caps Lock is on.',
 
   'setup.kicker': 'Setup',
   'setup.title': 'Providers, model and site',
@@ -219,6 +237,7 @@ export const en: Record<MessageKey, string> = {
 
   'dialog.close': 'Close',
   'error.rate': 'Too many attempts. Wait a few minutes.',
+  'error.rateIn': 'Too many attempts. Try again in {minutes} min.',
   'error.generic': 'Something failed ({status}).',
 
   'nav.label': 'Sections',

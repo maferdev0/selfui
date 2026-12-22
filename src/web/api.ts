@@ -15,6 +15,13 @@ export class ApiError extends Error {
   }
 }
 
+/** Minutos hasta poder reintentar tras un 429 de acceso, instalación o recuperación (`retryAfter`, en segundos), o null. */
+export function retryAfterMinutes(err: unknown): number | null {
+  if (!(err instanceof ApiError) || err.status !== 429) return null
+  const s = (err.body as { retryAfter?: unknown } | null)?.retryAfter
+  return typeof s === 'number' && s > 0 ? Math.ceil(s / 60) : null
+}
+
 export type ApiInit = Omit<RequestInit, 'body'> & { body?: BodyInit | null; json?: unknown }
 
 /** Quién se entera de que la sesión venció (la app muestra el acceso sin desmontar la consola). */
